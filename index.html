@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Шахматы: учебник</title>
+  <meta name="theme-color" content="#1f2a24">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Шахматы">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Главный экран -->
+  <section id="home" class="screen">
+    <header class="top">
+      <div>
+        <h1>Шахматы</h1>
+        <p class="sub">Учебник для начинающих</p>
+      </div>
+    </header>
+    <div class="progress-card">
+      <div class="progress-row"><span>Пройдено уроков</span><b id="progress-count">0/0</b></div>
+      <div class="bar"><div id="progress-bar"></div></div>
+    </div>
+    <a class="play-card" href="#/play">
+      <span class="play-icon">♞</span>
+      <span><b>Сыграть с компьютером</b><small>Закрепи знания в настоящей партии</small></span>
+      <span class="chev">›</span>
+    </a>
+    <div id="sections"></div>
+    <button id="reset-progress" class="link-btn">Сбросить прогресс</button>
+  </section>
+
+  <!-- Урок -->
+  <section id="lesson" class="screen" hidden>
+    <header class="bar-top">
+      <a href="#/" class="back" aria-label="Назад">‹</a>
+      <h2 id="lesson-title"></h2>
+      <span id="lesson-step" class="step-count"></span>
+    </header>
+    <div class="dots" id="lesson-dots"></div>
+    <div class="card text-card"><p id="lesson-text"></p></div>
+    <div class="board-wrap"><div id="lesson-board" class="board"></div></div>
+    <p id="lesson-feedback" class="feedback"></p>
+    <div class="actions">
+      <button id="btn-hint" class="btn ghost">Подсказка</button>
+      <button id="btn-retry" class="btn ghost">Заново</button>
+      <button id="btn-next" class="btn primary" hidden>Дальше</button>
+    </div>
+  </section>
+
+  <!-- Игра -->
+  <section id="play" class="screen" hidden>
+    <header class="bar-top">
+      <a href="#/" class="back" aria-label="Назад">‹</a>
+      <h2>Партия</h2>
+      <span></span>
+    </header>
+    <div class="seg" id="level-seg">
+      <button data-level="0">Лёгкий</button>
+      <button data-level="1">Средний</button>
+      <button data-level="2">Сильный</button>
+    </div>
+    <p id="play-status" class="feedback"></p>
+    <div class="board-wrap"><div id="play-board" class="board"></div></div>
+    <div id="move-list" class="move-list"></div>
+    <div class="actions">
+      <button id="btn-undo" class="btn ghost">Ход назад</button>
+      <button id="btn-new" class="btn primary">Новая партия</button>
+    </div>
+  </section>
+
+  <!-- Выбор фигуры при превращении / цвета -->
+  <div id="modal" class="modal" hidden>
+    <div class="modal-box">
+      <p id="modal-title"></p>
+      <div id="modal-options" class="modal-options"></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
