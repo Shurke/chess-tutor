@@ -4,7 +4,8 @@
 //  3. задачи и этюды — каждое решение проходит ходами, легальными на нашем движке.
 import * as C from '../js/chess.js';
 import { SECTIONS } from '../js/lessons.js';
-import { PUZZLE_SETS } from '../js/puzzles.js';
+import { PUZZLE_SETS, EXTRA_PUZZLES } from '../js/puzzles.js';
+import * as R from '../js/rating.js';
 
 let failures = 0;
 const fail = (msg) => { failures++; console.log(`  ✗ ${msg}`); };
@@ -199,6 +200,48 @@ for (const set of PUZZLE_SETS) {
     else good++;
   }
   if (good === set.puzzles.length) ok(`${set.id}: ${good} проверено`);
+}
+
+{
+  // Добавочные задачи случайного режима: тема — id одного из наборов выше.
+  const sets = new Map(PUZZLE_SETS.map((s) => [s.id, s]));
+  let good = 0;
+  for (const p of EXTRA_PUZZLES) {
+    const set = sets.get(p[4]);
+    let r;
+    if (!set || set.study) r = { id: p[0], errs: [`неизвестная тема «${p[4]}»`] };
+    else try { r = checkPuzzle(set, p); } catch (e) { r = { id: p[0], errs: [`исключение: ${e.message}`] }; }
+    if (pids.has(r.id)) r.errs.push('повторяющийся id');
+    pids.add(r.id);
+    if (r.errs.length) r.errs.forEach((e) => fail(`extra/${r.id}: ${e}`));
+    else good++;
+  }
+  if (good === EXTRA_PUZZLES.length) ok(`extra: ${good} проверено`);
+}
+
+// ---------------- рейтинг ----------------
+console.log('\nрейтинг');
+{
+  const check = (cond, name) => (cond ? ok(name) : fail(name));
+  const p0 = { ...R.START, at: 0 };
+  const win = R.update(p0, 700, 1), loss = R.update(p0, 700, 0), half = R.update(p0, 700, 0.5);
+  check(win.r > 700 && loss.r < 700 && half.r === 700, `равная задача: +${win.r - 700} / ${loss.r - 700} / 0`);
+  check(win.rd < p0.rd, 'неопределённость падает после задачи');
+  let p = { ...p0 };
+  for (let i = 0; i < 40; i++) p = R.update(p, 1200, R.expected(1200, 1200), i * 1000);
+  check(p.rd === R.RD_MIN, 'неопределённость не ниже минимума');
+  const easy = R.update(p, 600, 1, 41000), hard = R.update(p, 1800, 1, 41000);
+  check(easy.r - p.r < hard.r - p.r, 'сложная задача даёт больше, чем лёгкая');
+  const s = (o) => R.attemptScore({ solved: true, moves: 1, ...o });
+  check(s({ seconds: 5 }) === 1 && s({ seconds: 300 }) === 0.8, 'время влияет только мягко');
+  check(s({ mistakes: 1 }) < s({ seconds: 300 }) && s({ hint2: 1, hint1: 1 }) < s({ mistakes: 1 }), 'ошибка и подсказка снижают балл');
+  check(s({ mistakes: 5 }) === 0.1 && R.attemptScore({ solved: false }) === 0, 'сдался — 0, решил с трудом — 0,1');
+  const base = { r: 1000, rd: 80, streak: 0 };
+  check(R.targetRating(base) < R.targetRating({ ...base, streak: 3 }), 'серия поднимает сложность');
+  check(R.targetRating({ ...base, streak: 3, cap: 700 }) === 700, '«Слишком сложно» ограничивает следующую');
+  const pool = [...Array(200)].map((_, i) => ({ id: 'p' + i, rating: 400 + i * 8 }));
+  const pick = R.pickPuzzle(pool, 1000, (id, strict) => strict && id === 'p75');
+  check(Math.abs(pick.rating - 1000) <= 40 && pick.id !== 'p75', `подбор: цель 1000 → ${pick.rating}`);
 }
 
 // ---------------- тренер ----------------

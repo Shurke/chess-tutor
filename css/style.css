@@ -188,3 +188,7 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.5px; }
 #review-card { margin-bottom: 12px; }
 .review-item.is-idle { opacity: .75; }
 .review-item .pz-count { background: var(--accent); color: #fff; padding: 2px 10px; border-radius: 99px; font-weight: 700; }
+
+/* --- Случайные задачи --- */
+#random-card { margin-bottom: 12px; }
+.random-item .pz-count { color: var(--accent); font-weight: 700; }

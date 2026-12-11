@@ -1,6 +1,7 @@
 import * as C from './chess.js';
 import { SECTIONS, ALL_LESSONS } from './lessons.js';
-import { PUZZLE_SETS } from './puzzles.js';
+import { PUZZLE_SETS, EXTRA_PUZZLES } from './puzzles.js';
+import * as R from './rating.js';
 
 const $ = (s) => document.querySelector(s);
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -131,7 +132,8 @@ function renderHome() {
   $('#progress-bar').style.width = `${(done / total) * 100}%`;
   const pz = totalSolved();
   const due = dueIds().length;
-  $('#puzzles-sub').textContent = (pz ? `Решено ${pz} из ${TOTAL_PZ}` : 'Тренируй глаз: найди лучший ход') + (due ? ` · к повторению: ${due}` : '');
+  $('#puzzles-sub').textContent = (pz ? `Решено ${pz} из ${TOTAL_PZ}` : 'Тренируй глаз: найди лучший ход')
+    + (rating.n ? ` · рейтинг ${ratingText()}` : '') + (due ? ` · к повторению: ${due}` : '');
   const nextIdx = SECTIONS.findIndex((s) => s.lessons.some((l) => !progress[l.id]));
   $('#sections').innerHTML = SECTIONS.map((s, si) => {
     const sd = s.lessons.filter((l) => progress[l.id]).length;
@@ -548,7 +550,9 @@ const pzId = (set, k) => puzzleAt(set, k).id;
 const setDone = (set) => set.puzzles.filter((_, k) => solvedPz[pzId(set, k)]).length;
 const TOTAL_PZ = PUZZLE_SETS.reduce((n, s) => n + s.puzzles.length, 0);
 const totalSolved = () => PUZZLE_SETS.reduce((n, s) => n + setDone(s), 0);
-const PZ_INDEX = new Map(PUZZLE_SETS.flatMap((set) => set.puzzles.map((_, k) => [pzId(set, k), { set, k }])));
+// Добавочные задачи живут только в случайном режиме, но могут попасть и в «Работу над ошибками».
+const EXTRA_SET = { id: 'extra', title: 'Случайные задачи', text: 'Найди лучший ход.', puzzles: EXTRA_PUZZLES };
+const PZ_INDEX = new Map([...PUZZLE_SETS, EXTRA_SET].flatMap((set) => set.puzzles.map((_, k) => [pzId(set, k), { set, k }])));
 
 // ---------------- Работа над ошибками ----------------
 // Задача, решённая с ошибкой, подсказкой или пропущенная после ошибки, возвращается через 1 день.
@@ -604,7 +608,61 @@ function renderReviewCard() {
     </${href ? 'a' : 'div'}>`;
 }
 
+// ---------------- Случайные задачи ----------------
+// Задачи подбираются под рейтинг ученика (формулы — в js/rating.js). Текущая задача и штрафы по ней
+// сохраняются, чтобы перезагрузка или «Заново» не давали сменить задачу или стереть ошибки.
+const AKEY = 'chess-tutor-rating';
+const freshRating = () => ({ ...R.START, at: 0, n: 0, streak: 0, cap: 0, last: null, recent: [], cur: null, stat: null });
+let rating = { ...freshRating(), ...JSON.parse(localStorage.getItem(AKEY) || '{}') };
+const saveRating = () => localStorage.setItem(AKEY, JSON.stringify(rating));
+const ratingText = () => `${rating.r}${rating.rd > 110 ? '?' : ''}`; // «?» — рейтинг ещё не устоялся
+const RANDOM_POOL = [...PZ_INDEX].filter(([, e]) => !e.set.study).map(([id, e]) => ({ id, rating: e.set.puzzles[e.k][3] }));
+const themeOf = (id) => {
+  const { set, k } = PZ_INDEX.get(id);
+  return set === EXTRA_SET ? PUZZLE_SETS.find((s) => s.id === set.puzzles[k][4]) : set;
+};
+
+function nextRandom() {
+  const recent = new Set(rating.recent);
+  const p = R.pickPuzzle(RANDOM_POOL, R.targetRating(rating), (id, strict) => recent.has(id) || (strict && solvedPz[id] === 1));
+  rating.cur = p.id;
+  rating.stat = { m: 0, h1: 0, h2: 0, t: 0 };
+  rating.cap = 0;
+  rating.recent = [p.id, ...rating.recent].slice(0, 80);
+  saveRating();
+}
+
+// Засчитать текущую задачу; возвращает изменение рейтинга (или null, если задача уже засчитана).
+function rateRandom(solved) {
+  if (!Z.set?.random || rating.cur !== Z.p.id) return null;
+  const st = rating.stat;
+  const score = R.attemptScore({ solved, mistakes: st.m, hint1: st.h1, hint2: st.h2, seconds: st.t, moves: Z.p.moves.length / 2 });
+  const before = rating.r;
+  Object.assign(rating, R.update(rating, Z.p.rating, score));
+  rating.n++;
+  rating.streak = score >= 0.8 ? rating.streak + 1 : 0;
+  if (!solved) rating.cap = Z.p.rating - R.EASIER; // «Слишком сложно» — следующая заметно проще
+  rating.last = rating.r - before;
+  rating.cur = null;
+  saveRating();
+  return rating.last;
+}
+const signed = (d) => (d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0');
+
+function renderRandomCard() {
+  const sub = rating.n
+    ? `Твой рейтинг ${ratingText()} · ${rating.n} ${plural(rating.n, 'задача', 'задачи', 'задач')}${rating.streak > 1 ? ` · серия ${rating.streak}` : ''}`
+    : 'Сложность растёт вместе с тобой';
+  $('#random-card').innerHTML = `
+    <a class="lesson-item random-item" href="#/puzzle/random">
+      <span class="lesson-icon">🎲</span>
+      <span><div class="t">Случайные задачи</div><div class="s">${sub}</div></span>
+      <span class="pz-count">${rating.n ? `★ ${ratingText()}` : 'Начать'}</span>
+    </a>`;
+}
+
 function renderPuzzleList() {
+  renderRandomCard();
   renderReviewCard();
   const done = totalSolved();
   $('#puzzles-count').textContent = `${done}/${TOTAL_PZ}`;
@@ -623,18 +681,23 @@ function renderPuzzleList() {
 }
 
 $('#reset-puzzles').onclick = async () => {
-  const ok = await ask('Сбросить решённые задачи?', [
+  const ok = await ask('Сбросить решённые задачи и рейтинг?', [
     { label: 'Отмена', value: false, cls: 'txt' },
     { label: 'Сбросить', value: true, cls: 'txt primary' },
   ]);
-  if (ok) { solvedPz = {}; savePz(); review = {}; saveReview(); renderPuzzleList(); }
+  if (ok) { solvedPz = {}; savePz(); review = {}; saveReview(); rating = freshRating(); saveRating(); renderPuzzleList(); }
 };
 
 const Z = { set: null, k: 0, p: null, st: null, last: null, ply: 0, solved: false, busy: false, clean: true, hint: 0, timer: 0 };
 const pzBoard = new Board($('#puzzle-board'), { onMove: onPuzzleMove });
 
 function openPuzzle(setId, k) {
-  if (setId === 'review') {
+  if (setId === 'random') {
+    if (!rating.cur || !PZ_INDEX.has(rating.cur)) nextRandom();
+    const { set, k: i } = PZ_INDEX.get(rating.cur);
+    Z.set = { id: 'random', random: true, title: 'Случайные задачи', puzzles: [set.puzzles[i]] };
+    k = 0;
+  } else if (setId === 'review') {
     if (!reviewSnap || k === undefined || Number.isNaN(k)) { reviewSnap = makeReviewSet(); k = 0; }
     if (!reviewSnap.puzzles.length) { location.hash = '#/puzzles'; return; }
     Z.set = reviewSnap;
@@ -659,34 +722,55 @@ function startPuzzle() {
   Z.solved = false;
   Z.clean = true;
   Z.hint = 0;
+  if (Z.set.random && rating.cur === Z.p.id) { const s = rating.stat; Z.clean = !(s.m || s.h1 || s.h2); }
   // Сторона ученика — та, что ходит после первого хода соперника (в этюдах — сразу).
   const me = Z.p.pre ? (Z.st.turn === 'w' ? 'b' : 'w') : Z.st.turn;
   pzBoard.flip = me === 'b';
-  $('#puzzle-step').textContent = `${Z.k + 1}/${Z.set.puzzles.length}`;
+  $('#puzzle-step').textContent = Z.set.random ? `★ ${ratingText()}` : `${Z.k + 1}/${Z.set.puzzles.length}`;
   const who = me === 'w' ? 'Ход белых' : 'Ход чёрных';
   const src = Z.set.review ? Z.set.src[Z.k] : Z.set;
   $('#puzzle-text').innerHTML = src.study
     ? `<b>${Z.p.title}.</b> ${Z.p.text}`
-    : `<b>${who}.</b> ${src.text}`;
-  const was = solvedPz[Z.p.id];
-  $('#puzzle-meta').innerHTML = (Z.set.review ? `Из набора «${src.title}» · ` : '') + (Z.p.pre
-    ? `Рейтинг ${Z.p.rating}${was ? ' · уже решена ✓' : ''} · <a href="https://lichess.org/training/${Z.p.id}" target="_blank" rel="noopener">задача ${Z.p.id} на Lichess</a>`
-    : (was ? 'Уже решён ✓' : ''));
+    : `<b>${who}.</b> ${Z.set.random ? 'Найди лучший ход.' : src.text}`;
+  pzMeta();
   pzFeedback('');
   pzButtons();
   if (Z.p.pre) {
     Z.busy = true;
     drawPuzzle();
-    Z.timer = setTimeout(() => { pzReply(); Z.busy = false; pzFeedback('Твой ход.'); drawPuzzle(); }, 600);
+    Z.timer = setTimeout(() => { pzReply(); Z.busy = false; pzFeedback('Твой ход.'); drawPuzzle(); myTurn(); }, 600);
   } else {
     Z.busy = false;
     drawPuzzle();
+    myTurn();
   }
 }
 
+function pzMeta() {
+  const src = Z.set.review ? Z.set.src[Z.k] : Z.set;
+  const was = solvedPz[Z.p.id];
+  const lichess = `<a href="https://lichess.org/training/${Z.p.id}" target="_blank" rel="noopener">задача ${Z.p.id} на Lichess</a>`;
+  let html;
+  if (Z.set.random) {
+    // Тему показываем только после решения, чтобы она не подсказывала ход.
+    html = [`Рейтинг задачи ${Z.p.rating}`, Z.solved && `тема: ${themeOf(Z.p.id).title}`,
+      !Z.solved && rating.last !== null && `прошлая: ${signed(rating.last)}`, lichess].filter(Boolean).join(' · ');
+  } else {
+    html = (Z.set.review ? `Из набора «${src.title}» · ` : '') + (Z.p.pre
+      ? `Рейтинг ${Z.p.rating}${was ? ' · уже решена ✓' : ''} · ${lichess}`
+      : (was ? 'Уже решён ✓' : ''));
+  }
+  $('#puzzle-meta').innerHTML = html;
+}
+
+// Начало хода ученика — для учёта времени в случайном режиме.
+function myTurn() { Z.turnAt = Date.now(); }
+
 function pzButtons() {
   $('#pz-hint').hidden = Z.solved;
-  $('#pz-next').textContent = Z.solved ? (Z.k < Z.set.puzzles.length - 1 ? 'Дальше' : 'К списку') : 'Пропустить';
+  $('#pz-next').textContent = Z.set.random
+    ? (Z.solved ? 'Дальше' : 'Слишком сложно')
+    : Z.solved ? (Z.k < Z.set.puzzles.length - 1 ? 'Дальше' : 'К списку') : 'Пропустить';
 }
 
 function drawPuzzle(marks) {
@@ -716,8 +800,11 @@ function pzSolved() {
   solvedPz[Z.p.id] = prev === 1 || Z.clean ? 1 : 2;
   savePz();
   recordReview(Z.p.id, Z.clean);
+  const d = rateRandom(true);
   const mate = C.status(Z.st) === 'mate';
-  pzFeedback(mate ? 'Мат! 🎉' : Z.clean ? 'Решено! 🎉' : 'Решено!', 'ok');
+  pzFeedback((mate ? 'Мат! 🎉' : Z.clean ? 'Решено! 🎉' : 'Решено!') + (d === null ? '' : ` Рейтинг ${signed(d)}`), 'ok');
+  if (Z.set.random) $('#puzzle-step').textContent = `★ ${ratingText()}`;
+  pzMeta();
   pzButtons();
   drawPuzzle();
 }
@@ -730,10 +817,15 @@ function onPuzzleMove(m) {
   // Мат любым ходом тоже засчитываем (как на Lichess).
   if (u !== expected && C.status(after) !== 'mate') {
     Z.clean = false;
+    if (Z.set.random && rating.cur === Z.p.id) { rating.stat.m++; saveRating(); }
     pzFeedback('Не тот ход. Подумай ещё!', 'bad');
     pzBoard.shake();
     drawPuzzle();
     return;
+  }
+  if (Z.set.random && rating.cur === Z.p.id && Z.turnAt) {
+    rating.stat.t += Math.min(300, (Date.now() - Z.turnAt) / 1000); // ушёл из приложения — не больше 5 минут на ход
+    saveRating();
   }
   Z.st = after;
   Z.last = m;
@@ -749,6 +841,7 @@ function onPuzzleMove(m) {
     if (Z.ply >= Z.p.moves.length) return pzSolved();
     pzFeedback('Твой ход.', 'ok');
     drawPuzzle();
+    myTurn();
   }, 600);
 }
 
@@ -757,6 +850,7 @@ $('#pz-hint').onclick = () => {
   const u = Z.p.moves[Z.ply];
   Z.clean = false;
   Z.hint++;
+  if (Z.set.random && rating.cur === Z.p.id && Z.hint <= 2) { rating.stat[Z.hint === 1 ? 'h1' : 'h2']++; saveRating(); }
   if (Z.hint === 1) {
     pzFeedback('Обрати внимание на подсвеченную фигуру.');
     pzBoard.mark(u.slice(0, 2), 'hintsq', 2500);
@@ -768,6 +862,12 @@ $('#pz-hint').onclick = () => {
 $('#pz-retry').onclick = startPuzzle;
 $('#pz-next').onclick = () => {
   if (!Z.solved && !Z.clean) recordReview(Z.p.id, false); // пропуск после ошибки — тоже к повторению
+  if (Z.set.random) {
+    if (!Z.solved) rateRandom(false); // «Слишком сложно»: 0 баллов и следующая задача проще
+    openPuzzle('random');
+    window.scrollTo(0, 0);
+    return;
+  }
   const n = Z.set.puzzles.length;
   if (Z.k < n - 1) location.hash = `#/puzzle/${Z.set.id}/${Z.k + 2}`;
   else location.hash = '#/puzzles';
