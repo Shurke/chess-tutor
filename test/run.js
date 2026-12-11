@@ -1,0 +1,162 @@
+// Автопроверки без зависимостей: `node test/run.js` (или `npm test`).
+//  1. perft — число позиций на глубине N для эталонных позиций сравнивается с известными значениями.
+//  2. уроки — каждый шаг каждого урока корректен и решаем на нашем движке.
+import * as C from '../js/chess.js';
+import { SECTIONS } from '../js/lessons.js';
+
+let failures = 0;
+const fail = (msg) => { failures++; console.log(`  ✗ ${msg}`); };
+const ok = (msg) => console.log(`  ✓ ${msg}`);
+
+// ---------------- perft ----------------
+function perft(st, depth) {
+  const moves = C.legalMoves(st);
+  if (depth === 1) return moves.length;
+  let n = 0;
+  for (const m of moves) n += perft(C.makeMove(st, m), depth - 1);
+  return n;
+}
+
+// Эталоны: https://www.chessprogramming.org/Perft_Results
+const PERFT = [
+  ['start', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', [20, 400, 8902, 197281]],
+  ['kiwipete', 'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1', [48, 2039, 97862, 4085603]],
+  ['position 3', '8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1', [14, 191, 2812, 43238, 674624]],
+  ['position 4', 'r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1', [6, 264, 9467, 422333]],
+  ['position 4 mirrored', 'r2q1rk1/pP1p2pp/Q4n2/bbp1p3/Np6/1B3NBn/pPPP1PPP/R3K2R b KQ - 0 1', [6, 264, 9467]],
+  ['position 5', 'rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8', [44, 1486, 62379, 2103487]],
+  ['position 6', 'r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10', [46, 2079, 89890]],
+];
+
+console.log('perft');
+for (const [name, fen, counts] of PERFT) {
+  const st = C.parseFEN(fen);
+  const t = Date.now();
+  const got = counts.map((_, d) => perft(st, d + 1));
+  const msg = `${name}: ${got.join(', ')} (${Date.now() - t} мс)`;
+  if (got.every((n, d) => n === counts[d])) ok(msg);
+  else fail(`${msg}, ожидалось ${counts.join(', ')}`);
+}
+
+// ---------------- уроки ----------------
+const SQ = /^[a-h][1-8]$/;
+const matches = (u, pattern) => pattern.split('|').some((e) => u === e || (e.length === 4 && u.slice(0, 4) === e));
+const other = (c) => (c === 'w' ? 'b' : 'w');
+
+function checkFEN(fen) {
+  const st = C.parseFEN(fen);
+  const errs = [];
+  if (st.b.length !== 64) errs.push(`в FEN ${st.b.length} клеток вместо 64`);
+  if (st.b.some((p) => p && !/^[pnbrqkPNBRQK]$/.test(p))) errs.push('неизвестная фигура в FEN');
+  if (!['w', 'b'].includes(st.turn)) errs.push(`очередь хода «${st.turn}»`);
+  for (const c of ['w', 'b']) {
+    const n = st.b.filter((p) => p === (c === 'w' ? 'K' : 'k')).length;
+    if (n > 1) errs.push(`${n} короля цвета ${c}`);
+  }
+  if (C.inCheck(st, other(st.turn))) errs.push('шах стороне, которая не ходит (невозможная позиция)');
+  if (st.b.slice(0, 8).concat(st.b.slice(56)).some((p) => p === 'p' || p === 'P')) errs.push('пешка на крайней горизонтали');
+  return { st, errs };
+}
+
+// Сбор звёзд: ходят только белые, чёрные стоят. Ищем кратчайшее решение обходом в ширину.
+function solveCollect(step, st0) {
+  const start = { st: { ...st0, turn: 'w', ep: -1 }, stars: [...(step.stars || [])].sort(), path: [] };
+  const done = (n) => !n.stars.length && (step.ignoreBlack || !n.st.b.some((p) => C.colorOf(p) === 'b'));
+  if (done(start)) return { error: 'шаг решён ещё до первого хода' };
+  const key = (n) => C.toFEN(n.st) + '|' + n.stars.join(',');
+  const seen = new Set([key(start)]);
+  let frontier = [start];
+  for (let depth = 0; depth < 30 && frontier.length; depth++) {
+    const next = [];
+    for (const n of frontier) {
+      for (const m of C.legalMoves(n.st)) {
+        const to = C.sqName(m.to);
+        const st = { ...C.makeMove(n.st, m), turn: 'w', ep: -1 };
+        const child = { st, stars: n.stars.filter((s) => s !== to), path: [...n.path, C.uci(m)] };
+        if (done(child)) return { path: child.path };
+        const k = key(child);
+        if (!seen.has(k)) { seen.add(k); next.push(child); }
+      }
+    }
+    frontier = next;
+  }
+  return { error: 'нет решения' };
+}
+
+// Заданная линия: повторяем логику app.js. Ученик может сыграть любой легальный вариант,
+// за компьютер играется первый подходящий легальный ход.
+function checkLine(line, st, idx = 0, played = []) {
+  if (idx >= line.length) return [];
+  const legal = C.legalMoves(st).filter((m) => matches(C.uci(m), line[idx]));
+  const where = `ход ${idx + 1} «${line[idx]}»${played.length ? ` после ${played.join(' ')}` : ''}`;
+  if (!legal.length) return [`${where}: нет такого легального хода`];
+  if (idx % 2 === 1) {
+    const m = legal[0];
+    return checkLine(line, C.makeMove(st, m), idx + 1, [...played, C.uci(m)]);
+  }
+  for (const variant of line[idx].split('|')) {
+    if (!legal.some((m) => matches(C.uci(m), variant))) return [`${where}: вариант «${variant}» нелегален`];
+  }
+  return legal.flatMap((m) => checkLine(line, C.makeMove(st, m), idx + 1, [...played, C.uci(m)]));
+}
+
+function checkStep(s) {
+  const { st, errs } = checkFEN(s.fen);
+  if (!s.text) errs.push('нет текста');
+  switch (s.goal) {
+    case 'read':
+      break;
+    case 'square':
+      if (!s.squares?.length || !s.squares.every((x) => SQ.test(x))) errs.push(`плохие клетки ${JSON.stringify(s.squares)}`);
+      break;
+    case 'collect': {
+      if (s.stars && !s.stars.every((x) => SQ.test(x))) errs.push(`плохие звёзды ${JSON.stringify(s.stars)}`);
+      if (s.stars?.some((x) => st.b[C.sq(x)])) errs.push('звезда стоит на занятой клетке');
+      if (!st.b.some((p) => C.colorOf(p) === 'w')) { errs.push('нет белых фигур'); break; }
+      const r = solveCollect(s, st);
+      if (r.error) errs.push(r.error);
+      else return { errs, note: `${r.path.length} ход.: ${r.path.join(' ')}` };
+      break;
+    }
+    case 'line':
+      if (!s.line?.length) errs.push('пустая линия');
+      else errs.push(...checkLine(s.line, st));
+      break;
+    case 'mate': {
+      const ms = C.legalMoves(st).filter((m) => C.status(C.makeMove(st, m)) === 'mate');
+      if (!ms.length) errs.push('нет мата в 1 ход');
+      else return { errs, note: ms.map(C.uci).join(', ') };
+      break;
+    }
+    case 'test': {
+      if (typeof s.test !== 'function') { errs.push('нет функции test'); break; }
+      const ms = C.legalMoves(st).filter((m) => s.test(m, st, C.makeMove(st, m)));
+      if (!ms.length) errs.push('ни один легальный ход не проходит test');
+      else return { errs, note: `${ms.length} подходящих ходов` };
+      break;
+    }
+    default:
+      errs.push(`неизвестный тип шага «${s.goal}»`);
+  }
+  return { errs };
+}
+
+console.log('\nуроки');
+const ids = new Set();
+for (const section of SECTIONS) {
+  for (const lesson of section.lessons) {
+    if (ids.has(lesson.id)) fail(`повторяющийся id урока «${lesson.id}»`);
+    ids.add(lesson.id);
+    if (!lesson.steps?.length) { fail(`${lesson.id}: нет шагов`); continue; }
+    lesson.steps.forEach((s, i) => {
+      const name = `${lesson.id} #${i + 1} (${s.goal})`;
+      let r;
+      try { r = checkStep(s); } catch (e) { r = { errs: [`исключение: ${e.message}`] }; }
+      if (r.errs.length) r.errs.forEach((e) => fail(`${name}: ${e}`));
+      else ok(r.note ? `${name}: ${r.note}` : name);
+    });
+  }
+}
+
+console.log(failures ? `\n${failures} ошибок` : '\nВсё в порядке');
+process.exit(failures ? 1 : 0);
