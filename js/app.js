@@ -130,7 +130,8 @@ function renderHome() {
   $('#progress-count').textContent = `${done}/${total}`;
   $('#progress-bar').style.width = `${(done / total) * 100}%`;
   const pz = totalSolved();
-  $('#puzzles-sub').textContent = pz ? `Решено ${pz} из ${TOTAL_PZ}` : 'Тренируй глаз: найди лучший ход';
+  const due = dueIds().length;
+  $('#puzzles-sub').textContent = (pz ? `Решено ${pz} из ${TOTAL_PZ}` : 'Тренируй глаз: найди лучший ход') + (due ? ` · к повторению: ${due}` : '');
   const nextIdx = SECTIONS.findIndex((s) => s.lessons.some((l) => !progress[l.id]));
   $('#sections').innerHTML = SECTIONS.map((s, si) => {
     const sd = s.lessons.filter((l) => progress[l.id]).length;
@@ -303,7 +304,7 @@ function onLessonMove(m) {
       break;
     case 'test':
       if (s.test(m, before, after)) { applyLesson(m); solved(); }
-      else wrong();
+      else wrong(s.wrong);
       break;
   }
 }
@@ -437,6 +438,7 @@ function drawGame() {
   list.innerHTML = parts.join(' ');
   list.scrollTop = list.scrollHeight;
   document.querySelectorAll('#level-seg button').forEach((b) => b.classList.toggle('on', +b.dataset.level === G.level));
+  $('#coach-toggle').checked = coachOn;
 }
 
 function pushMove(m) {
@@ -446,7 +448,33 @@ function pushMove(m) {
   saveGame();
 }
 
-function onPlayMove(m) {
+// Тренер: перед ходом проверяет, не отдаёт ли ученик материал даром. Можно выключить.
+const CKEY = 'chess-tutor-coach';
+let coachOn = localStorage.getItem(CKEY) !== '0';
+const PIECE_ACC = { P: 'пешку', N: 'коня', B: 'слона', R: 'ладью', Q: 'ферзя' };
+
+function coachWarning(st, m) {
+  if (!coachOn) return null;
+  const r = C.blunder(st, m);
+  if (!r) return null;
+  if (r.mate) return 'После этого хода соперник поставит тебе мат!';
+  const rep = r.reply;
+  if (rep?.captured) {
+    return `Соперник сможет взять ${PIECE_ACC[rep.captured.toUpperCase()]} на ${C.sqName(rep.to)} — и ты потеряешь материал.`;
+  }
+  return 'После этого хода соперник выиграет материал. Посмотри, что он атакует.';
+}
+
+async function onPlayMove(m) {
+  const st = G.states.at(-1);
+  const warn = coachWarning(st, m);
+  if (warn) {
+    const go = await ask(`Осторожно! ${warn}`, [
+      { label: 'Подумаю ещё', value: false, cls: 'txt primary' },
+      { label: 'Всё равно сходить', value: true, cls: 'txt' },
+    ]);
+    if (!go || G.states.at(-1) !== st) { drawGame(); return; }
+  }
   pushMove(m);
   drawGame();
   maybeComputer();
@@ -492,6 +520,11 @@ document.querySelectorAll('#level-seg button').forEach((b) => {
   b.onclick = () => { G.level = +b.dataset.level; saveGame(); drawGame(); };
 });
 
+$('#coach-toggle').onchange = (e) => {
+  coachOn = e.target.checked;
+  localStorage.setItem(CKEY, coachOn ? '1' : '0');
+};
+
 function openPlay() {
   if (!G.states.length && !loadGame()) resetGame();
   drawGame();
@@ -515,8 +548,64 @@ const pzId = (set, k) => puzzleAt(set, k).id;
 const setDone = (set) => set.puzzles.filter((_, k) => solvedPz[pzId(set, k)]).length;
 const TOTAL_PZ = PUZZLE_SETS.reduce((n, s) => n + s.puzzles.length, 0);
 const totalSolved = () => PUZZLE_SETS.reduce((n, s) => n + setDone(s), 0);
+const PZ_INDEX = new Map(PUZZLE_SETS.flatMap((set) => set.puzzles.map((_, k) => [pzId(set, k), { set, k }])));
+
+// ---------------- Работа над ошибками ----------------
+// Задача, решённая с ошибкой, подсказкой или пропущенная после ошибки, возвращается через 1 день.
+// Каждое чистое решение отодвигает следующее повторение (3, затем 7 дней); после третьего — задача выучена.
+const RKEY = 'chess-tutor-review';
+const INTERVALS = [1, 3, 7];
+let review = JSON.parse(localStorage.getItem(RKEY) || 'null');
+const saveReview = () => localStorage.setItem(RKEY, JSON.stringify(review));
+if (!review) {
+  // Первый запуск раздела: задачи, уже решённые с ошибками, — сразу к повторению.
+  review = {};
+  for (const [id, v] of Object.entries(solvedPz)) if (v === 2) review[id] = { stage: 0, due: Date.now() };
+  saveReview();
+}
+const dayStart = (days) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + days); return d.getTime(); };
+const reviewIds = () => Object.keys(review).filter((id) => PZ_INDEX.has(id));
+const dueIds = () => reviewIds().filter((id) => review[id].due <= Date.now()).sort((a, b) => review[a].due - review[b].due);
+
+function recordReview(id, clean) {
+  const r = review[id];
+  if (!clean) review[id] = { stage: 0, due: dayStart(INTERVALS[0]) };
+  else if (r && r.due <= Date.now()) {
+    if (r.stage + 1 >= INTERVALS.length) delete review[id];
+    else review[id] = { stage: r.stage + 1, due: dayStart(INTERVALS[r.stage + 1]) };
+  } else return;
+  saveReview();
+}
+
+let reviewSnap = null; // список задач на текущее повторение (не меняется, пока его решают)
+function makeReviewSet() {
+  const ids = dueIds();
+  return {
+    id: 'review', review: true, title: 'Работа над ошибками',
+    puzzles: ids.map((id) => { const { set, k } = PZ_INDEX.get(id); return set.puzzles[k]; }),
+    src: ids.map((id) => PZ_INDEX.get(id).set),
+  };
+}
+
+function renderReviewCard() {
+  const due = dueIds().length, all = reviewIds().length;
+  let sub, href = '', count = '';
+  if (due) { sub = `К повторению сегодня: ${due}`; href = 'href="#/puzzle/review"'; count = `<span class="pz-count">${due}</span>`; }
+  else if (all) {
+    const next = Math.min(...reviewIds().map((id) => review[id].due));
+    const days = Math.max(1, Math.round((next - dayStart(0)) / 864e5));
+    sub = `${all} ${plural(all, 'задача', 'задачи', 'задач')} в очереди · следующее повторение ${days === 1 ? 'завтра' : `через ${days} ${plural(days, 'день', 'дня', 'дней')}`}`;
+  } else sub = 'Задачи, решённые с ошибкой, вернутся сюда, чтобы ты их закрепил';
+  $('#review-card').innerHTML = `
+    <${href ? 'a' : 'div'} class="lesson-item review-item ${href ? '' : 'is-idle'}" ${href}>
+      <span class="lesson-icon">🔁</span>
+      <span><div class="t">Работа над ошибками</div><div class="s">${sub}</div></span>
+      ${count}
+    </${href ? 'a' : 'div'}>`;
+}
 
 function renderPuzzleList() {
+  renderReviewCard();
   const done = totalSolved();
   $('#puzzles-count').textContent = `${done}/${TOTAL_PZ}`;
   $('#puzzles-bar').style.width = `${(done / TOTAL_PZ) * 100}%`;
@@ -538,14 +627,18 @@ $('#reset-puzzles').onclick = async () => {
     { label: 'Отмена', value: false, cls: 'txt' },
     { label: 'Сбросить', value: true, cls: 'txt primary' },
   ]);
-  if (ok) { solvedPz = {}; savePz(); renderPuzzleList(); }
+  if (ok) { solvedPz = {}; savePz(); review = {}; saveReview(); renderPuzzleList(); }
 };
 
 const Z = { set: null, k: 0, p: null, st: null, last: null, ply: 0, solved: false, busy: false, clean: true, hint: 0, timer: 0 };
 const pzBoard = new Board($('#puzzle-board'), { onMove: onPuzzleMove });
 
 function openPuzzle(setId, k) {
-  Z.set = PUZZLE_SETS.find((s) => s.id === setId) || PUZZLE_SETS[0];
+  if (setId === 'review') {
+    if (!reviewSnap || k === undefined || Number.isNaN(k)) { reviewSnap = makeReviewSet(); k = 0; }
+    if (!reviewSnap.puzzles.length) { location.hash = '#/puzzles'; return; }
+    Z.set = reviewSnap;
+  } else Z.set = PUZZLE_SETS.find((s) => s.id === setId) || PUZZLE_SETS[0];
   const n = Z.set.puzzles.length;
   if (k === undefined || Number.isNaN(k)) {
     // первая нерешённая, иначе первая
@@ -571,13 +664,14 @@ function startPuzzle() {
   pzBoard.flip = me === 'b';
   $('#puzzle-step').textContent = `${Z.k + 1}/${Z.set.puzzles.length}`;
   const who = me === 'w' ? 'Ход белых' : 'Ход чёрных';
-  $('#puzzle-text').innerHTML = Z.set.study
+  const src = Z.set.review ? Z.set.src[Z.k] : Z.set;
+  $('#puzzle-text').innerHTML = src.study
     ? `<b>${Z.p.title}.</b> ${Z.p.text}`
-    : `<b>${who}.</b> ${Z.set.text}`;
+    : `<b>${who}.</b> ${src.text}`;
   const was = solvedPz[Z.p.id];
-  $('#puzzle-meta').innerHTML = Z.p.pre
+  $('#puzzle-meta').innerHTML = (Z.set.review ? `Из набора «${src.title}» · ` : '') + (Z.p.pre
     ? `Рейтинг ${Z.p.rating}${was ? ' · уже решена ✓' : ''} · <a href="https://lichess.org/training/${Z.p.id}" target="_blank" rel="noopener">задача ${Z.p.id} на Lichess</a>`
-    : (was ? 'Уже решён ✓' : '');
+    : (was ? 'Уже решён ✓' : ''));
   pzFeedback('');
   pzButtons();
   if (Z.p.pre) {
@@ -621,6 +715,7 @@ function pzSolved() {
   const prev = solvedPz[Z.p.id];
   solvedPz[Z.p.id] = prev === 1 || Z.clean ? 1 : 2;
   savePz();
+  recordReview(Z.p.id, Z.clean);
   const mate = C.status(Z.st) === 'mate';
   pzFeedback(mate ? 'Мат! 🎉' : Z.clean ? 'Решено! 🎉' : 'Решено!', 'ok');
   pzButtons();
@@ -672,6 +767,7 @@ $('#pz-hint').onclick = () => {
 };
 $('#pz-retry').onclick = startPuzzle;
 $('#pz-next').onclick = () => {
+  if (!Z.solved && !Z.clean) recordReview(Z.p.id, false); // пропуск после ошибки — тоже к повторению
   const n = Z.set.puzzles.length;
   if (Z.k < n - 1) location.hash = `#/puzzle/${Z.set.id}/${Z.k + 2}`;
   else location.hash = '#/puzzles';

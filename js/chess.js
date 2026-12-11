@@ -241,3 +241,66 @@ export function bestMove(st, depth = 2, noise = 30) {
   }
   return best;
 }
+
+// ---------- Тренер: не зевнул ли ученик материал ----------
+// Считаем только материал (пешка 1, лёгкая фигура 3, ладья 5, ферзь 9): ученику важны зевки,
+// а не позиционные тонкости. Ответ соперника + наш ответ, затем все взятия до конца.
+const MAT = { P: 100, N: 300, B: 300, R: 500, Q: 900, K: 0 };
+const MATE = 100000;
+const material = (b, c) => b.reduce((s, p) => (p ? s + (colorOf(p) === c ? MAT[p.toUpperCase()] : -MAT[p.toUpperCase()]) : s), 0);
+const isTactical = (m) => m.captured || m.promo;
+
+function quiesce(st, alpha, beta, ply) {
+  const moves = legalMoves(st);
+  if (!moves.length) return inCheck(st) ? -MATE + ply : 0;
+  const stand = material(st.b, st.turn);
+  if (stand >= beta) return stand;
+  if (stand > alpha) alpha = stand;
+  const caps = moves.filter(isTactical)
+    .sort((a, b) => (b.captured ? MAT[b.captured.toUpperCase()] : 0) - (a.captured ? MAT[a.captured.toUpperCase()] : 0));
+  for (const m of caps) {
+    const v = -quiesce(makeMove(st, m), -beta, -alpha, ply + 1);
+    if (v >= beta) return v;
+    if (v > alpha) alpha = v;
+  }
+  return alpha;
+}
+
+function threatSearch(st, depth, alpha, beta, ply) {
+  if (depth === 0) return { v: quiesce(st, alpha, beta, ply) };
+  const moves = legalMoves(st);
+  if (!moves.length) return { v: inCheck(st) ? -MATE + ply : 0 };
+  moves.sort((a, b) => (b.captured ? MAT[b.captured.toUpperCase()] : 0) - (a.captured ? MAT[a.captured.toUpperCase()] : 0));
+  let best = null;
+  for (const m of moves) {
+    const v = -threatSearch(makeMove(st, m), depth - 1, -beta, -alpha, ply + 1).v;
+    if (v > alpha || !best) { alpha = Math.max(alpha, v); best = m; }
+    if (alpha >= beta) break;
+  }
+  return { v: alpha, move: best };
+}
+
+// Сколько материала (в сотых пешки) теряет сторона, сделавшая ход m из позиции st.
+// Возвращает { loss, mate, reply }: mate — после хода соперник ставит мат в 1 ход,
+// reply — лучший ответ соперника (обычно взятие зевнутой фигуры).
+export function moveLoss(st, m) {
+  const after = makeMove(st, m);
+  const s = status(after);
+  if (s === 'mate' || s === 'stalemate') return { loss: 0, mate: false, reply: null };
+  const base = material(st.b, st.turn);
+  const r = threatSearch(after, 2, -Infinity, Infinity, 0);
+  return { loss: base + r.v, mate: r.v >= MATE - 1, reply: r.move };
+}
+
+// Зевок, о котором стоит предупредить: ход теряет хотя бы minLoss (или пропускает мат в 1),
+// а есть другой ход, который теряет заметно меньше.
+export function blunder(st, m, minLoss = 200) {
+  const r = moveLoss(st, m);
+  if (r.loss < minLoss && !r.mate) return null;
+  for (const o of legalMoves(st)) {
+    if (o.from === m.from && o.to === m.to && o.promo === m.promo) continue;
+    const q = moveLoss(st, o);
+    if (r.mate ? !q.mate : !q.mate && q.loss <= r.loss - minLoss) return r;
+  }
+  return null;
+}

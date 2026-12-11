@@ -201,5 +201,27 @@ for (const set of PUZZLE_SETS) {
   if (good === set.puzzles.length) ok(`${set.id}: ${good} проверено`);
 }
 
+// ---------------- тренер ----------------
+// [FEN, ход, ожидается ли предупреждение о зевке]
+console.log('\nтренер');
+const ITALIAN = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+const COACH = [
+  [ITALIAN, 'f3e5', true, 'конь за защищённую пешку'],
+  [ITALIAN, 'f1a6', true, 'слон под пешку'],
+  [ITALIAN, 'f1c4', false, 'нормальное развитие'],
+  ['rnbqkb1r/pppp1ppp/5n2/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3', 'f1c4', true, 'ферзь остался под конём'],
+  ['rnbqkbnr/pppp1ppp/8/4p3/6P1/8/PPPPPP1P/RNBQKBNR w KQkq - 0 2', 'f2f3', true, 'дурацкий мат'],
+  ['r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 'h5f7', false, 'мат — не зевок'],
+  ['r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq d3 0 3', 'e5d4', false, 'равный размен'],
+];
+for (const [fen, u, expect, name] of COACH) {
+  const st = C.parseFEN(fen);
+  const m = C.legalMoves(st).find((x) => C.uci(x) === u);
+  if (!m) { fail(`${name}: ход ${u} нелегален`); continue; }
+  const got = !!C.blunder(st, m);
+  if (got === expect) ok(`${name}: ${u} ${got ? 'зевок' : 'без предупреждения'}`);
+  else fail(`${name}: ${u} — ожидалось ${expect ? 'предупреждение' : 'без предупреждения'}`);
+}
+
 console.log(failures ? `\n${failures} ошибок` : '\nВсё в порядке');
 process.exit(failures ? 1 : 0);
