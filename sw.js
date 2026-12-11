@@ -1,5 +1,5 @@
 // Офлайн-режим: сначала сеть (чтобы получать обновления), при отсутствии сети — кэш.
-const VERSION = 'chess-tutor-v4';
+const VERSION = 'chess-tutor-v5';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/chess.js', 'js/lessons.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

@@ -9,6 +9,8 @@ const VS15 = '︎'; // просим iOS рисовать символ, а не �
 const PKEY = 'chess-tutor-progress';
 let progress = JSON.parse(localStorage.getItem(PKEY) || '{}');
 const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
+const OKEY = 'chess-tutor-open-sections';
+let openSections = JSON.parse(localStorage.getItem(OKEY) || '{}');
 
 // ---------------- Модальное окно ----------------
 function ask(title, options) {
@@ -126,16 +128,35 @@ function renderHome() {
   const done = ALL_LESSONS.filter((l) => progress[l.id]).length;
   $('#progress-count').textContent = `${done}/${total}`;
   $('#progress-bar').style.width = `${(done / total) * 100}%`;
-  $('#sections').innerHTML = SECTIONS.map((s) => `
-    <div class="section-title">${s.title}</div>
-    <div class="lesson-list">
-      ${s.lessons.map((l) => `
-        <a class="lesson-item ${progress[l.id] ? 'is-done' : ''}" href="#/lesson/${l.id}">
-          <span class="lesson-icon">${l.icon}${l.icon.length === 1 ? VS15 : ''}</span>
-          <span><div class="t">${l.title}</div><div class="s">${l.steps.length} ${plural(l.steps.length, 'шаг', 'шага', 'шагов')}</div></span>
-          <span class="done">✓</span>
-        </a>`).join('')}
-    </div>`).join('');
+  const nextIdx = SECTIONS.findIndex((s) => s.lessons.some((l) => !progress[l.id]));
+  $('#sections').innerHTML = SECTIONS.map((s, si) => {
+    const sd = s.lessons.filter((l) => progress[l.id]).length;
+    const open = s.title in openSections ? openSections[s.title] : si === nextIdx;
+    return `
+    <details class="section ${sd === s.lessons.length ? 'is-complete' : ''}" data-title="${s.title}" ${open ? 'open' : ''}>
+      <summary class="section-head">
+        <span class="section-name">${s.title}</span>
+        <span class="section-count">${sd}/${s.lessons.length}</span>
+        <span class="sec-chev" aria-hidden="true">›</span>
+      </summary>
+      <div class="lesson-list">
+        ${s.lessons.map((l) => `
+          <a class="lesson-item ${progress[l.id] ? 'is-done' : ''}" href="#/lesson/${l.id}">
+            <span class="lesson-icon">${l.icon}${l.icon.length === 1 ? VS15 : ''}</span>
+            <span><div class="t">${l.title}</div><div class="s">${l.steps.length} ${plural(l.steps.length, 'шаг', 'шага', 'шагов')}</div></span>
+            <span class="done">✓</span>
+          </a>`).join('')}
+      </div>
+    </details>`;
+  }).join('');
+  // Запоминаем только ручные переключения (toggle срабатывает и при первичной отрисовке)
+  $('#sections').querySelectorAll('details.section > summary').forEach((sum) => {
+    sum.addEventListener('click', () => {
+      const d = sum.parentElement;
+      openSections[d.dataset.title] = !d.open;
+      localStorage.setItem(OKEY, JSON.stringify(openSections));
+    });
+  });
 }
 function plural(n, a, b, c) {
   const m10 = n % 10, m100 = n % 100;
@@ -148,7 +169,7 @@ $('#reset-progress').onclick = async () => {
     { label: 'Отмена', value: false, cls: 'txt' },
     { label: 'Сбросить', value: true, cls: 'txt primary' },
   ]);
-  if (ok) { progress = {}; saveProgress(); renderHome(); }
+  if (ok) { progress = {}; saveProgress(); openSections = {}; localStorage.removeItem(OKEY); renderHome(); }
 };
 
 // ---------------- Урок ----------------
