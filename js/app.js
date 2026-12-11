@@ -374,15 +374,30 @@ function san(st, m) {
   return RU[t] + dis + (m.captured ? 'x' : '') + to + suffix;
 }
 
+const DRAW_MSG = {
+  stalemate: 'Пат — ничья.',
+  repetition: 'Ничья: позиция повторилась три раза.',
+  fifty: 'Ничья по правилу 50 ходов: 50 ходов подряд без взятий и ходов пешкой.',
+  material: 'Ничья: ни у кого не хватает фигур, чтобы поставить мат.',
+};
+
+// Текущее состояние партии: 'play' | 'check' | 'mate' | 'stalemate' | 'repetition' | 'fifty' | 'material'
+function gameStatus() {
+  const s = C.status(G.states.at(-1));
+  if (s === 'mate' || s === 'stalemate') return s;
+  return C.drawReason(G.states, G.moves) || s;
+}
+const isOver = (s) => s !== 'play' && s !== 'check';
+
 function drawGame() {
   const st = G.states.at(-1);
-  const s = C.status(st);
-  const over = s === 'mate' || s === 'stalemate';
+  const s = gameStatus();
+  const over = isOver(s);
   playBoard.flip = G.human === 'b';
   playBoard.set(st, { last: G.moves.at(-1), interactive: !over && !G.thinking && st.turn === G.human });
   let msg = '';
   if (s === 'mate') msg = st.turn === G.human ? 'Мат. Компьютер победил — попробуй ещё!' : 'Мат! Победа за тобой! 🏆';
-  else if (s === 'stalemate') msg = 'Пат — ничья.';
+  else if (DRAW_MSG[s]) msg = DRAW_MSG[s];
   else if (G.thinking) msg = 'Компьютер думает…';
   else if (s === 'check') msg = st.turn === G.human ? 'Тебе шах!' : 'Шах!';
   else msg = st.turn === G.human ? 'Твой ход' : '';
@@ -415,8 +430,7 @@ function onPlayMove(m) {
 
 function maybeComputer() {
   const st = G.states.at(-1);
-  const s = C.status(st);
-  if (st.turn === G.human || s === 'mate' || s === 'stalemate') return;
+  if (st.turn === G.human || isOver(gameStatus())) return;
   G.thinking = true;
   drawGame();
   setTimeout(() => {

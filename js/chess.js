@@ -154,6 +154,51 @@ export function status(st) {
   return inCheck(st) ? 'mate' : 'stalemate';
 }
 
+// ---------- Ничьи: троекратное повторение, правило 50 ходов, недостаток материала ----------
+// Ключ позиции для повторения: фигуры, очередь хода, рокировки и взятие на проходе
+// (поле e.p. учитывается, только если взятие действительно возможно).
+export function positionKey(st) {
+  const epLegal = st.ep >= 0 && legalMoves(st).some((m) => m.ep);
+  return toFEN({ ...st, ep: epLegal ? st.ep : -1 });
+}
+
+const squareColor = (i) => ((i >> 3) + (i & 7)) & 1;
+
+// Ни у одной стороны нет материала для мата: K–K, K+С–K, K+К–K, K+С(ы)–K+С(ы) на полях одного цвета.
+export function insufficientMaterial(b) {
+  const minors = [];
+  for (let i = 0; i < 64; i++) {
+    const p = b[i];
+    if (!p || p.toUpperCase() === 'K') continue;
+    const t = p.toUpperCase();
+    if (t !== 'B' && t !== 'N') return false;
+    minors.push({ t, i });
+  }
+  if (minors.length <= 1) return true;
+  return minors.every((m) => m.t === 'B') && new Set(minors.map((m) => squareColor(m.i))).size === 1;
+}
+
+// states[k] — позиция до хода moves[k]; states.at(-1) — текущая позиция.
+// Возвращает 'repetition' | 'fifty' | 'material' | null. Мат и пат проверяются отдельно (status).
+export function drawReason(states, moves) {
+  const st = states.at(-1);
+  if (insufficientMaterial(st.b)) return 'material';
+  let quiet = 0;
+  for (let k = moves.length - 1; k >= 0; k--) {
+    const m = moves[k];
+    if (m.captured || m.piece.toUpperCase() === 'P') break;
+    quiet++;
+  }
+  if (quiet >= 100) return 'fifty';
+  // Повторы возможны только среди позиций без взятий и ходов пешкой, с той же очередью хода.
+  const key = positionKey(st);
+  let seen = 1;
+  for (let k = states.length - 3; k >= states.length - 1 - quiet; k -= 2) {
+    if (positionKey(states[k]) === key && ++seen >= 3) return 'repetition';
+  }
+  return null;
+}
+
 export const uci = (m) => sqName(m.from) + sqName(m.to) + (m.promo ? m.promo.toLowerCase() : '');
 
 // ---------- Простой ИИ: альфа-бета на небольшую глубину ----------
