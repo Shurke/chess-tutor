@@ -1,5 +1,6 @@
 import * as C from './chess.js';
 import { SECTIONS, ALL_LESSONS } from './lessons.js';
+import { PUZZLE_SETS } from './puzzles.js';
 
 const $ = (s) => document.querySelector(s);
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -128,6 +129,8 @@ function renderHome() {
   const done = ALL_LESSONS.filter((l) => progress[l.id]).length;
   $('#progress-count').textContent = `${done}/${total}`;
   $('#progress-bar').style.width = `${(done / total) * 100}%`;
+  const pz = totalSolved();
+  $('#puzzles-sub').textContent = pz ? `Решено ${pz} из ${TOTAL_PZ}` : 'Тренируй глаз: найди лучший ход';
   const nextIdx = SECTIONS.findIndex((s) => s.lessons.some((l) => !progress[l.id]));
   $('#sections').innerHTML = SECTIONS.map((s, si) => {
     const sd = s.lessons.filter((l) => progress[l.id]).length;
@@ -495,6 +498,185 @@ function openPlay() {
   maybeComputer();
 }
 
+// ---------------- Задачи и этюды ----------------
+// Прогресс: { [id задачи]: 1 — решена с первой попытки, 2 — решена с ошибками или подсказкой }
+const ZKEY = 'chess-tutor-puzzles';
+let solvedPz = JSON.parse(localStorage.getItem(ZKEY) || '{}');
+const savePz = () => localStorage.setItem(ZKEY, JSON.stringify(solvedPz));
+
+// Задачи Lichess хранятся массивами, этюды — объектами; приводим к одному виду.
+function puzzleAt(set, k) {
+  const p = set.puzzles[k];
+  if (!Array.isArray(p)) return { ...p, moves: p.moves.split(' '), pre: false };
+  const [id, fen, moves, rating] = p;
+  return { id, fen, moves: moves.split(' '), rating, pre: true };
+}
+const pzId = (set, k) => puzzleAt(set, k).id;
+const setDone = (set) => set.puzzles.filter((_, k) => solvedPz[pzId(set, k)]).length;
+const TOTAL_PZ = PUZZLE_SETS.reduce((n, s) => n + s.puzzles.length, 0);
+const totalSolved = () => PUZZLE_SETS.reduce((n, s) => n + setDone(s), 0);
+
+function renderPuzzleList() {
+  const done = totalSolved();
+  $('#puzzles-count').textContent = `${done}/${TOTAL_PZ}`;
+  $('#puzzles-bar').style.width = `${(done / TOTAL_PZ) * 100}%`;
+  $('#puzzle-sets').innerHTML = PUZZLE_SETS.map((s) => {
+    const d = setDone(s), n = s.puzzles.length;
+    const r = s.study ? null : [puzzleAt(s, 0).rating, puzzleAt(s, n - 1).rating];
+    const sub = s.study ? `${n} ${plural(n, 'этюд', 'этюда', 'этюдов')}` : `${n} ${plural(n, 'задача', 'задачи', 'задач')} · рейтинг ${r[0]}–${r[1]}`;
+    return `
+      <a class="lesson-item ${d === n ? 'is-done' : ''}" href="#/puzzle/${s.id}">
+        <span class="lesson-icon">${s.icon}${s.icon.length === 1 ? VS15 : ''}</span>
+        <span><div class="t">${s.title}</div><div class="s">${sub}</div></span>
+        <span class="pz-count">${d}/${n}</span>
+      </a>`;
+  }).join('');
+}
+
+$('#reset-puzzles').onclick = async () => {
+  const ok = await ask('Сбросить решённые задачи?', [
+    { label: 'Отмена', value: false, cls: 'txt' },
+    { label: 'Сбросить', value: true, cls: 'txt primary' },
+  ]);
+  if (ok) { solvedPz = {}; savePz(); renderPuzzleList(); }
+};
+
+const Z = { set: null, k: 0, p: null, st: null, last: null, ply: 0, solved: false, busy: false, clean: true, hint: 0, timer: 0 };
+const pzBoard = new Board($('#puzzle-board'), { onMove: onPuzzleMove });
+
+function openPuzzle(setId, k) {
+  Z.set = PUZZLE_SETS.find((s) => s.id === setId) || PUZZLE_SETS[0];
+  const n = Z.set.puzzles.length;
+  if (k === undefined || Number.isNaN(k)) {
+    // первая нерешённая, иначе первая
+    k = Z.set.puzzles.findIndex((_, i) => !solvedPz[pzId(Z.set, i)]);
+    if (k < 0) k = 0;
+  }
+  Z.k = Math.max(0, Math.min(n - 1, k));
+  $('#puzzle-title').textContent = Z.set.title;
+  startPuzzle();
+}
+
+function startPuzzle() {
+  clearTimeout(Z.timer);
+  Z.p = puzzleAt(Z.set, Z.k);
+  Z.st = C.parseFEN(Z.p.fen);
+  Z.last = null;
+  Z.ply = 0;
+  Z.solved = false;
+  Z.clean = true;
+  Z.hint = 0;
+  // Сторона ученика — та, что ходит после первого хода соперника (в этюдах — сразу).
+  const me = Z.p.pre ? (Z.st.turn === 'w' ? 'b' : 'w') : Z.st.turn;
+  pzBoard.flip = me === 'b';
+  $('#puzzle-step').textContent = `${Z.k + 1}/${Z.set.puzzles.length}`;
+  const who = me === 'w' ? 'Ход белых' : 'Ход чёрных';
+  $('#puzzle-text').innerHTML = Z.set.study
+    ? `<b>${Z.p.title}.</b> ${Z.p.text}`
+    : `<b>${who}.</b> ${Z.set.text}`;
+  const was = solvedPz[Z.p.id];
+  $('#puzzle-meta').innerHTML = Z.p.pre
+    ? `Рейтинг ${Z.p.rating}${was ? ' · уже решена ✓' : ''} · <a href="https://lichess.org/training/${Z.p.id}" target="_blank" rel="noopener">задача ${Z.p.id} на Lichess</a>`
+    : (was ? 'Уже решён ✓' : '');
+  pzFeedback('');
+  pzButtons();
+  if (Z.p.pre) {
+    Z.busy = true;
+    drawPuzzle();
+    Z.timer = setTimeout(() => { pzReply(); Z.busy = false; pzFeedback('Твой ход.'); drawPuzzle(); }, 600);
+  } else {
+    Z.busy = false;
+    drawPuzzle();
+  }
+}
+
+function pzButtons() {
+  $('#pz-hint').hidden = Z.solved;
+  $('#pz-next').textContent = Z.solved ? (Z.k < Z.set.puzzles.length - 1 ? 'Дальше' : 'К списку') : 'Пропустить';
+}
+
+function drawPuzzle(marks) {
+  pzBoard.set(Z.st, { last: Z.last, marks, interactive: !Z.solved && !Z.busy });
+}
+
+function pzFeedback(text, kind = '') {
+  const el = $('#puzzle-feedback');
+  el.textContent = text;
+  el.className = 'feedback ' + kind;
+}
+
+// Ход по сценарию (ответ соперника)
+function pzReply() {
+  const u = Z.p.moves[Z.ply];
+  const m = C.legalMoves(Z.st).find((mv) => C.uci(mv) === u);
+  if (!m) return;
+  Z.st = C.makeMove(Z.st, m);
+  Z.last = m;
+  Z.ply++;
+}
+
+function pzSolved() {
+  Z.solved = true;
+  Z.busy = false;
+  const prev = solvedPz[Z.p.id];
+  solvedPz[Z.p.id] = prev === 1 || Z.clean ? 1 : 2;
+  savePz();
+  const mate = C.status(Z.st) === 'mate';
+  pzFeedback(mate ? 'Мат! 🎉' : Z.clean ? 'Решено! 🎉' : 'Решено!', 'ok');
+  pzButtons();
+  drawPuzzle();
+}
+
+function onPuzzleMove(m) {
+  if (Z.solved || Z.busy) return;
+  const u = C.uci(m);
+  const after = C.makeMove(Z.st, m);
+  const expected = Z.p.moves[Z.ply];
+  // Мат любым ходом тоже засчитываем (как на Lichess).
+  if (u !== expected && C.status(after) !== 'mate') {
+    Z.clean = false;
+    pzFeedback('Не тот ход. Подумай ещё!', 'bad');
+    pzBoard.shake();
+    drawPuzzle();
+    return;
+  }
+  Z.st = after;
+  Z.last = m;
+  Z.ply++;
+  Z.hint = 0;
+  if (Z.ply >= Z.p.moves.length || C.status(after) === 'mate') return pzSolved();
+  Z.busy = true;
+  pzFeedback('Верно! Ответ соперника…', 'ok');
+  drawPuzzle();
+  Z.timer = setTimeout(() => {
+    pzReply();
+    Z.busy = false;
+    if (Z.ply >= Z.p.moves.length) return pzSolved();
+    pzFeedback('Твой ход.', 'ok');
+    drawPuzzle();
+  }, 600);
+}
+
+$('#pz-hint').onclick = () => {
+  if (Z.solved || Z.busy) return;
+  const u = Z.p.moves[Z.ply];
+  Z.clean = false;
+  Z.hint++;
+  if (Z.hint === 1) {
+    pzFeedback('Обрати внимание на подсвеченную фигуру.');
+    pzBoard.mark(u.slice(0, 2), 'hintsq', 2500);
+  } else {
+    pzFeedback('Сходи с синей клетки на зелёную.');
+    drawPuzzle({ [C.sq(u.slice(0, 2))]: 'hintsq', [C.sq(u.slice(2, 4))]: 'good' });
+  }
+};
+$('#pz-retry').onclick = startPuzzle;
+$('#pz-next').onclick = () => {
+  const n = Z.set.puzzles.length;
+  if (Z.k < n - 1) location.hash = `#/puzzle/${Z.set.id}/${Z.k + 2}`;
+  else location.hash = '#/puzzles';
+};
+
 // ---------------- Навигация ----------------
 function route() {
   const h = location.hash || '#/';
@@ -502,6 +684,8 @@ function route() {
   for (const s of document.querySelectorAll('.screen')) s.hidden = true;
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
   else if (page === 'play') { $('#play').hidden = false; openPlay(); }
+  else if (page === 'puzzles') { $('#puzzles').hidden = false; renderPuzzleList(); }
+  else if (page === 'puzzle') { $('#puzzle').hidden = false; openPuzzle(id, h.split('/')[3] ? +h.split('/')[3] - 1 : undefined); }
   else { $('#home').hidden = false; renderHome(); }
   window.scrollTo(0, 0);
 }

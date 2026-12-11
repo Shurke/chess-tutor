@@ -32,6 +32,11 @@
       <span><b>Сыграть с компьютером</b><small>Закрепи знания в настоящей партии</small></span>
       <span class="chev">›</span>
     </a>
+    <a class="play-card alt" href="#/puzzles">
+      <span class="play-icon">🧩</span>
+      <span><b>Задачи и этюды</b><small id="puzzles-sub">Тренируй глаз: найди лучший ход</small></span>
+      <span class="chev">›</span>
+    </a>
     <div id="sections"></div>
     <button id="reset-progress" class="link-btn">Сбросить прогресс</button>
   </section>
@@ -52,6 +57,40 @@
       <button id="btn-retry" class="btn ghost">Заново</button>
       <button id="btn-next" class="btn primary" hidden>Дальше</button>
     </div>
+  </section>
+
+  <!-- Список задач -->
+  <section id="puzzles" class="screen" hidden>
+    <header class="bar-top">
+      <a href="#/" class="back" aria-label="Назад">‹</a>
+      <h2>Задачи и этюды</h2>
+      <span></span>
+    </header>
+    <div class="progress-card">
+      <div class="progress-row"><span>Решено задач</span><b id="puzzles-count">0/0</b></div>
+      <div class="bar"><div id="puzzles-bar" class="bar-fill"></div></div>
+    </div>
+    <div id="puzzle-sets" class="lesson-list"></div>
+    <p class="credit">Задачи взяты из открытой базы <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener">Lichess</a> (лицензия CC0). Этюды — классика прошлых веков.</p>
+    <button id="reset-puzzles" class="link-btn">Сбросить решённые задачи</button>
+  </section>
+
+  <!-- Задача -->
+  <section id="puzzle" class="screen" hidden>
+    <header class="bar-top">
+      <a href="#/puzzles" class="back" aria-label="Назад">‹</a>
+      <h2 id="puzzle-title"></h2>
+      <span id="puzzle-step" class="step-count"></span>
+    </header>
+    <div class="card text-card"><p id="puzzle-text"></p></div>
+    <div class="board-wrap"><div id="puzzle-board" class="board"></div></div>
+    <p id="puzzle-feedback" class="feedback"></p>
+    <div class="actions">
+      <button id="pz-hint" class="btn ghost">Подсказка</button>
+      <button id="pz-retry" class="btn ghost">Заново</button>
+      <button id="pz-next" class="btn primary">Дальше</button>
+    </div>
+    <p id="puzzle-meta" class="credit"></p>
   </section>
 
   <!-- Игра -->

@@ -47,13 +47,15 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.5px; }
 .progress-row { display: flex; justify-content: space-between; font-size: 15px; color: var(--muted); }
 .progress-row b { color: var(--ink); }
 .bar { height: 8px; background: var(--line); border-radius: 99px; margin-top: 10px; overflow: hidden; }
-#progress-bar { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .4s; }
+#progress-bar, .bar-fill { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .4s; }
 
 .play-card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-bottom: 8px;
   background: var(--accent); color: var(--accent-ink); }
 .play-card b { display: block; font-size: 17px; }
 .play-card small { opacity: .85; font-size: 13px; }
 .play-icon { font-size: 34px; line-height: 1; }
+.play-card.alt { background: var(--card); color: var(--ink); }
+.play-card.alt small { color: var(--muted); opacity: 1; }
 .chev { margin-left: auto; font-size: 28px; opacity: .8; }
 
 .section { background: var(--card); border-radius: var(--radius); margin-top: 10px;
@@ -163,3 +165,9 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.5px; }
 .modal-options button { flex: 1; min-width: 64px; height: 64px; border-radius: 14px; border: 0; background: var(--bg); font-size: 40px; }
 .modal-options button.txt { font-size: 16px; font-weight: 600; height: 48px; }
 .modal-options button.txt.primary { background: var(--accent); color: #fff; }
+
+/* --- Задачи --- */
+.credit { color: var(--muted); font-size: 13px; text-align: center; line-height: 1.45; margin: 18px 8px 0; }
+.credit a { text-decoration: underline; }
+.lesson-item .pz-count { margin-left: auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lesson-item.is-done .pz-count { color: var(--accent); font-weight: 700; }

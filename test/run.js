@@ -1,8 +1,10 @@
 // Автопроверки без зависимостей: `node test/run.js` (или `npm test`).
 //  1. perft — число позиций на глубине N для эталонных позиций сравнивается с известными значениями.
 //  2. уроки — каждый шаг каждого урока корректен и решаем на нашем движке.
+//  3. задачи и этюды — каждое решение проходит ходами, легальными на нашем движке.
 import * as C from '../js/chess.js';
 import { SECTIONS } from '../js/lessons.js';
+import { PUZZLE_SETS } from '../js/puzzles.js';
 
 let failures = 0;
 const fail = (msg) => { failures++; console.log(`  ✗ ${msg}`); };
@@ -156,6 +158,47 @@ for (const section of SECTIONS) {
       else ok(r.note ? `${name}: ${r.note}` : name);
     });
   }
+}
+
+// ---------------- задачи и этюды ----------------
+// Задача Lichess: [id, FEN, ходы]; первый ход делает соперник, ученик ходит последним.
+// Этюд: { id, fen, moves }; первый и последний ход — ученика.
+function checkPuzzle(set, p) {
+  const study = !Array.isArray(p);
+  const [id, fen, line] = study ? [p.id, p.fen, p.moves] : p;
+  const { st: st0, errs } = checkFEN(fen);
+  const moves = line.trim().split(/\s+/);
+  if (moves.length % 2 !== (study ? 1 : 0)) errs.push(`последний ход должен делать ученик (${moves.length} ходов)`);
+  let st = st0;
+  moves.forEach((u, i) => {
+    if (errs.length) return;
+    const m = C.legalMoves(st).find((x) => C.uci(x) === u);
+    if (!m) { errs.push(`ход ${i + 1} «${u}» нелегален`); return; }
+    st = C.makeMove(st, m);
+    const s = C.status(st);
+    if (i < moves.length - 1 && (s === 'mate' || s === 'stalemate')) errs.push(`партия кончается раньше времени (${s})`);
+  });
+  if (!errs.length && set.mate && C.status(st) !== 'mate') errs.push('решение не заканчивается матом');
+  if (!errs.length && set.mate) {
+    const n = +set.id.replace(/\D/g, '');
+    if (moves.length !== n * 2) errs.push(`ожидался мат в ${n}, а ходов ученика ${moves.length / 2}`);
+  }
+  return { id, errs };
+}
+
+console.log('\nзадачи и этюды');
+const pids = new Set();
+for (const set of PUZZLE_SETS) {
+  let good = 0;
+  for (const p of set.puzzles) {
+    let r;
+    try { r = checkPuzzle(set, p); } catch (e) { r = { id: '?', errs: [`исключение: ${e.message}`] }; }
+    if (pids.has(r.id)) r.errs.push('повторяющийся id');
+    pids.add(r.id);
+    if (r.errs.length) r.errs.forEach((e) => fail(`${set.id}/${r.id}: ${e}`));
+    else good++;
+  }
+  if (good === set.puzzles.length) ok(`${set.id}: ${good} проверено`);
 }
 
 console.log(failures ? `\n${failures} ошибок` : '\nВсё в порядке');
