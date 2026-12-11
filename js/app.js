@@ -128,12 +128,21 @@ class Board {
 function renderHome() {
   const total = ALL_LESSONS.length;
   const done = ALL_LESSONS.filter((l) => progress[l.id]).length;
-  $('#progress-count').textContent = `${done}/${total}`;
-  $('#progress-bar').style.width = `${(done / total) * 100}%`;
+  const nextL = ALL_LESSONS.find((l) => !progress[l.id]);
+  $('#lessons-sub').textContent = !done ? 'С нуля: доска, фигуры, правила'
+    : `Пройдено ${done} из ${total}` + (nextL ? ` · дальше: ${nextL.title}` : ' · все пройдены 🏆');
   const pz = totalSolved();
   const due = dueIds().length;
   $('#puzzles-sub').textContent = (pz ? `Решено ${pz} из ${TOTAL_PZ}` : 'Тренируй глаз: найди лучший ход')
     + (rating.n ? ` · рейтинг ${ratingText()}` : '') + (due ? ` · к повторению: ${due}` : '');
+}
+
+// ---------------- Список уроков ----------------
+function renderLessons() {
+  const total = ALL_LESSONS.length;
+  const done = ALL_LESSONS.filter((l) => progress[l.id]).length;
+  $('#progress-count').textContent = `${done}/${total}`;
+  $('#progress-bar').style.width = `${(done / total) * 100}%`;
   const nextIdx = SECTIONS.findIndex((s) => s.lessons.some((l) => !progress[l.id]));
   $('#sections').innerHTML = SECTIONS.map((s, si) => {
     const sd = s.lessons.filter((l) => progress[l.id]).length;
@@ -175,7 +184,7 @@ $('#reset-progress').onclick = async () => {
     { label: 'Отмена', value: false, cls: 'txt' },
     { label: 'Сбросить', value: true, cls: 'txt primary' },
   ]);
-  if (ok) { progress = {}; saveProgress(); openSections = {}; localStorage.removeItem(OKEY); renderHome(); }
+  if (ok) { progress = {}; saveProgress(); openSections = {}; localStorage.removeItem(OKEY); renderLessons(); }
 };
 
 // ---------------- Урок ----------------
@@ -342,10 +351,10 @@ $('#btn-next').onclick = () => {
   const idx = ALL_LESSONS.indexOf(L.lesson);
   const next = ALL_LESSONS[idx + 1];
   ask(`Урок «${L.lesson.title}» пройден! 🏆`, [
-    { label: 'К урокам', value: 'home', cls: 'txt' },
+    { label: 'К урокам', value: 'lessons', cls: 'txt' },
     next ? { label: 'Следующий', value: 'next', cls: 'txt primary' } : { label: 'Сыграть', value: 'play', cls: 'txt primary' },
   ]).then((v) => {
-    location.hash = v === 'next' ? `#/lesson/${next.id}` : v === 'play' ? '#/play' : '#/';
+    location.hash = v === 'next' ? `#/lesson/${next.id}` : v === 'play' ? '#/play' : '#/lessons';
   });
 };
 
@@ -879,6 +888,7 @@ function route() {
   const [, page, id] = h.split('/');
   for (const s of document.querySelectorAll('.screen')) s.hidden = true;
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
+  else if (page === 'lessons') { $('#lessons').hidden = false; renderLessons(); }
   else if (page === 'play') { $('#play').hidden = false; openPlay(); }
   else if (page === 'puzzles') { $('#puzzles').hidden = false; renderPuzzleList(); }
   else if (page === 'puzzle') { $('#puzzle').hidden = false; openPuzzle(id, h.split('/')[3] ? +h.split('/')[3] - 1 : undefined); }

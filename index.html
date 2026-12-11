@@ -23,10 +23,11 @@
         <p class="sub">Учебник для начинающих</p>
       </div>
     </header>
-    <div class="progress-card">
-      <div class="progress-row"><span>Пройдено уроков</span><b id="progress-count">0/0</b></div>
-      <div class="bar"><div id="progress-bar"></div></div>
-    </div>
+    <a class="play-card alt" href="#/lessons">
+      <span class="play-icon">📖</span>
+      <span><b>Уроки</b><small id="lessons-sub">С нуля: доска, фигуры, правила</small></span>
+      <span class="chev">›</span>
+    </a>
     <a class="play-card" href="#/play">
       <span class="play-icon">♞</span>
       <span><b>Сыграть с компьютером</b><small>Закрепи знания в настоящей партии</small></span>
@@ -37,6 +38,19 @@
       <span><b>Задачи и этюды</b><small id="puzzles-sub">Тренируй глаз: найди лучший ход</small></span>
       <span class="chev">›</span>
     </a>
+  </section>
+
+  <!-- Список уроков -->
+  <section id="lessons" class="screen" hidden>
+    <header class="bar-top">
+      <a href="#/" class="back" aria-label="Назад">‹</a>
+      <h2>Уроки</h2>
+      <span></span>
+    </header>
+    <div class="progress-card">
+      <div class="progress-row"><span>Пройдено уроков</span><b id="progress-count">0/0</b></div>
+      <div class="bar"><div id="progress-bar"></div></div>
+    </div>
     <div id="sections"></div>
     <button id="reset-progress" class="link-btn">Сбросить прогресс</button>
   </section>
@@ -44,7 +58,7 @@
   <!-- Урок -->
   <section id="lesson" class="screen" hidden>
     <header class="bar-top">
-      <a href="#/" class="back" aria-label="Назад">‹</a>
+      <a href="#/lessons" class="back" aria-label="Назад">‹</a>
       <h2 id="lesson-title"></h2>
       <span id="lesson-step" class="step-count"></span>
     </header>
