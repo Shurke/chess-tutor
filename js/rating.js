@@ -81,3 +81,17 @@ export function pickPuzzle(pool, target, skip, rnd = Math.random) {
   }
   return null;
 }
+
+// Пока неопределённость велика, рейтинг «примерный» (на Lichess его помечают «?»).
+export const PROVISIONAL_RD = 110;
+export const isProvisional = (p, now = Date.now()) => decay(p, now).rd > PROVISIONAL_RD;
+
+/** Сколько ещё задач (примерно) нужно, чтобы рейтинг перестал быть примерным. */
+export function settleLeft(p, now = Date.now()) {
+  let q = decay(p, now), n = 0;
+  while (q.rd > PROVISIONAL_RD && n < 50) {
+    q = update({ ...q, at: now }, q.r + BASE_OFFSET, expected(q.r, q.r + BASE_OFFSET), now);
+    n++;
+  }
+  return n;
+}

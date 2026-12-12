@@ -244,7 +244,7 @@ function renderHome() {
   const pz = totalSolved();
   const due = dueIds().length;
   $('#puzzles-sub').textContent = (pz ? `Решено ${pz} из ${TOTAL_PZ}` : 'Тренируй глаз: найди лучший ход')
-    + (rating.n ? ` · рейтинг ${ratingText()}` : '') + (due ? ` · к повторению: ${due}` : '');
+    + (rating.n ? ` · рейтинг ${ratingText()}${R.isProvisional(rating) ? ' (примерный)' : ''}` : '') + (due ? ` · к повторению: ${due}` : '');
   if (!G.states.length) loadGame();
   const live = G.states.length && gameActive();
   $('#play-head').textContent = live ? 'Продолжить партию' : 'Сыграть с компьютером';
@@ -981,7 +981,12 @@ const AKEY = 'chess-tutor-rating';
 const freshRating = () => ({ ...R.START, at: 0, n: 0, streak: 0, cap: 0, last: null, recent: [], cur: null, stat: null });
 let rating = { ...freshRating(), ...JSON.parse(localStorage.getItem(AKEY) || '{}') };
 const saveRating = () => localStorage.setItem(AKEY, JSON.stringify(rating));
-const ratingText = () => `${rating.r}${rating.rd > 110 ? '?' : ''}`; // «?» — рейтинг ещё не устоялся
+const ratingText = () => `${rating.r}`;
+// Пока рейтинг не устоялся, честно говорим, сколько задач осталось до точной оценки.
+const settleText = (who = '') => {
+  const k = R.settleLeft(rating);
+  return k ? `${who}примерный, уточнится через ${k} ${plural(k, 'задачу', 'задачи', 'задач')}` : '';
+};
 const RANDOM_POOL = [...PZ_INDEX].filter(([, e]) => !e.set.study).map(([id, e]) => ({ id, rating: e.set.puzzles[e.k][3] }));
 const themeOf = (id) => {
   const { set, k } = PZ_INDEX.get(id);
@@ -1017,8 +1022,8 @@ const signed = (d) => (d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0');
 
 function renderRandomCard() {
   const sub = rating.n
-    ? `Твой рейтинг ${ratingText()} · ${rating.n} ${plural(rating.n, 'задача', 'задачи', 'задач')}${rating.streak > 1 ? ` · серия ${rating.streak}` : ''}`
-    : 'Сложность растёт вместе с тобой';
+    ? `Твой рейтинг ${ratingText()}${settleText() ? ` — ${settleText()}` : ` · ${rating.n} ${plural(rating.n, 'задача', 'задачи', 'задач')}`}${rating.streak > 1 ? ` · серия ${rating.streak}` : ''}`
+    :'Сложность растёт вместе с тобой';
   $('#random-card').innerHTML = `
     <a class="lesson-item random-item" href="#/puzzle/random">
       <span class="lesson-icon">🎲</span>
@@ -1120,7 +1125,7 @@ function pzMeta() {
   if (Z.set.random) {
     // Тему показываем только после решения, чтобы она не подсказывала ход.
     html = [`Рейтинг задачи ${Z.p.rating}`, Z.solved && `тема: ${themeOf(Z.p.id).title}`,
-      !Z.solved && rating.last !== null && `прошлая: ${signed(rating.last)}`, lichess].filter(Boolean).join(' · ');
+      !Z.solved && rating.last !== null && `прошлая: ${signed(rating.last)}`, settleText('твой рейтинг '), lichess].filter(Boolean).join(' · ');
   } else {
     html = (Z.set.review ? `Из набора «${src.title}» · ` : '') + (Z.p.pre
       ? `Рейтинг ${Z.p.rating}${was ? ' · уже решена ✓' : ''} · ${lichess}`
