@@ -8,7 +8,9 @@
   --light: #eeeed2;
   --dark: #769656;
   --sel: rgba(255, 213, 79, .65);
-  --last: rgba(255, 235, 59, .38);
+  /* Последний ход: непрозрачный янтарный, отдельно для светлых и тёмных полей — хорошо виден на зелёном. */
+  --last-l: #f7e36a;
+  --last-d: #dcbc3a;
   --bad: #c0392b;
   --line: #e3ded3;
   --radius: 16px;
@@ -90,7 +92,7 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.5px; }
 .bar-top { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; height: 48px; }
 .bar-top h2 { margin: 0; font-size: 18px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .back { font-size: 38px; line-height: 1; padding: 0 8px 6px 0; color: var(--accent); }
-.step-count { text-align: right; color: var(--muted); font-size: 14px; }
+.step-count { text-align: right; color: var(--muted); font-size: 14px; white-space: nowrap; }
 .dots { display: flex; gap: 5px; margin: 2px 0 10px; }
 .dots i { flex: 1; height: 4px; border-radius: 99px; background: var(--line); }
 .dots i.on { background: var(--accent); }
@@ -117,7 +119,8 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.5px; }
 .sq.last::before, .sq.sel::before, .sq.good::before, .sq.wrong::before, .sq.hintsq::before {
   content: ''; position: absolute; inset: 0;
 }
-.sq.last::before { background: var(--last); }
+.sq.l.last::before { background: var(--last-l); }
+.sq.d.last::before { background: var(--last-d); }
 .sq.sel::before { background: var(--sel); }
 .sq.good::before { background: rgba(47, 125, 85, .7); }
 .sq.wrong::before { background: rgba(192, 57, 43, .6); }

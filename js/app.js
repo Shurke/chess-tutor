@@ -1060,7 +1060,7 @@ $('#reset-puzzles').onclick = async () => {
   if (ok) { solvedPz = {}; savePz(); review = {}; saveReview(); rating = freshRating(); saveRating(); renderPuzzleList(); }
 };
 
-const Z = { set: null, k: 0, p: null, st: null, last: null, ply: 0, solved: false, busy: false, clean: true, hint: 0, timer: 0 };
+const Z = { note: '', set: null, k: 0, p: null, st: null, last: null, ply: 0, solved: false, busy: false, clean: true, hint: 0, timer: 0 };
 const pzBoard = new Board($('#puzzle-board'), { onMove: onPuzzleMove });
 
 function openPuzzle(setId, k) {
@@ -1110,7 +1110,7 @@ function startPuzzle() {
   if (Z.p.pre) {
     Z.busy = true;
     drawPuzzle();
-    Z.timer = setTimeout(() => { pzReply(); Z.busy = false; pzFeedback('Твой ход.'); drawPuzzle(); myTurn(); }, 600);
+    Z.timer = setTimeout(() => { pzReply(); Z.busy = false; pzFeedback(`${Z.note || ''}Твой ход.`); Z.note = ''; drawPuzzle(); myTurn(); }, 600);
   } else {
     Z.busy = false;
     drawPuzzle();
@@ -1121,18 +1121,14 @@ function startPuzzle() {
 function pzMeta() {
   const src = Z.set.review ? Z.set.src[Z.k] : Z.set;
   const was = solvedPz[Z.p.id];
-  const lichess = `<a href="https://lichess.org/training/${Z.p.id}" target="_blank" rel="noopener">задача ${Z.p.id} на Lichess</a>`;
-  let html;
-  if (Z.set.random) {
-    // Тему показываем только после решения, чтобы она не подсказывала ход.
-    html = [`Рейтинг задачи ${Z.p.rating}`, Z.solved && `тема: ${themeOf(Z.p.id).title}`,
-      !Z.solved && rating.last !== null && `прошлая: ${signed(rating.last)}`, settleText('твой рейтинг '), lichess].filter(Boolean).join(' · ');
-  } else {
-    html = (Z.set.review ? `Из набора «${src.title}» · ` : '') + (Z.p.pre
-      ? `Рейтинг ${Z.p.rating}${was ? ' · уже решена ✓' : ''} · ${lichess}`
-      : (was ? 'Уже решён ✓' : ''));
-  }
-  $('#puzzle-meta').innerHTML = html;
+  const lichess = `<a href="https://lichess.org/training/${Z.p.id}" target="_blank" rel="noopener">Lichess</a>`;
+  // Одна короткая строка: тема (в случайном режиме — только после решения, чтобы не подсказывать), рейтинг, источник.
+  const parts = Z.set.random
+    ? [Z.solved && themeOf(Z.p.id).title, `сложность ${Z.p.rating}`, lichess]
+    : Z.p.pre
+      ? [Z.set.review && src.title, `рейтинг ${Z.p.rating}`, was && 'решена ✓', lichess]
+      : [Z.set.review && src.title, was && 'решён ✓'];
+  $('#puzzle-meta').innerHTML = parts.filter(Boolean).join(' · ');
 }
 
 // Начало хода ученика — для учёта времени в случайном режиме.
@@ -1235,7 +1231,10 @@ $('#pz-retry').onclick = startPuzzle;
 $('#pz-next').onclick = () => {
   if (!Z.solved && !Z.clean) recordReview(Z.p.id, false); // пропуск после ошибки — тоже к повторению
   if (Z.set.random) {
-    if (!Z.solved) rateRandom(false); // «Слишком сложно»: 0 баллов и следующая задача проще
+    if (!Z.solved) { // «Слишком сложно»: 0 баллов и следующая задача проще
+      const d = rateRandom(false);
+      Z.note = d === null ? '' : `Задача попроще, рейтинг ${signed(d)}. `;
+    }
     openPuzzle('random');
     window.scrollTo(0, 0);
     return;
