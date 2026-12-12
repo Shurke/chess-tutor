@@ -31,7 +31,17 @@ function ask(title, options) {
   });
 }
 
+// ---------------- Отклик ----------------
+// Лёгкая вибрация: Android — vibrate, iPhone (Safari 18+) — клик по скрытому переключателю.
+const hapticEl = $('#haptic');
+function haptic() {
+  if (navigator.vibrate) navigator.vibrate(12);
+  else hapticEl?.click();
+}
+
 // ---------------- Доска ----------------
+// Ход можно сделать касанием (фигура → клетка) или перетаскиванием фигуры пальцем.
+const ROOK_CASTLE = { 62: [63, 61], 58: [56, 59], 6: [7, 5], 2: [0, 3] };
 class Board {
   constructor(el, opts = {}) {
     this.el = el;
@@ -39,12 +49,21 @@ class Board {
     this.sel = null;
     this.flip = false;
     this.cells = [];
+    this.drag = null;
+    this.hints = [];
     for (let k = 0; k < 64; k++) {
       const d = document.createElement('div');
-      d.addEventListener('click', () => this.tap(this.flip ? 63 - k : k));
+      d.addEventListener('click', () => {
+        if (this.dropped) { this.dropped = false; return; }
+        this.tap(this.flip ? 63 - k : k);
+      });
       el.append(d);
       this.cells.push(d);
     }
+    el.addEventListener('pointerdown', (e) => this.down(e));
+    el.addEventListener('pointermove', (e) => this.move(e));
+    el.addEventListener('pointerup', (e) => this.up(e));
+    el.addEventListener('pointercancel', () => this.cancelDrag());
   }
 
   set(st, extra = {}) {
@@ -56,6 +75,7 @@ class Board {
     this.sel = null;
     this.moves = this.interactive && st ? C.legalMoves(st) : [];
     this.render();
+    if (extra.animate && this.last) this.animate(this.last);
   }
 
   mark(name, cls, ms) {
@@ -70,26 +90,115 @@ class Board {
     this.el.classList.add('shake');
   }
 
+  cellOf(i) { return this.cells[this.flip ? 63 - i : i]; }
+
+  // Плавно «доезжаем» фигурой с поля from на поле to (и ладьёй при рокировке).
+  animate(m) {
+    const slide = (from, to) => {
+      const pc = this.cellOf(to).querySelector('.piece');
+      if (!pc) return;
+      const a = this.cellOf(from).getBoundingClientRect(), b = this.cellOf(to).getBoundingClientRect();
+      pc.style.transition = 'none';
+      pc.style.translate = `${a.left - b.left}px ${a.top - b.top}px`;
+      pc.style.zIndex = 5;
+      void pc.offsetWidth;
+      pc.style.transition = 'translate .2s ease-out';
+      pc.style.translate = '0 0';
+    };
+    slide(m.from, m.to);
+    if (m.castle) { const [rf, rt] = ROOK_CASTLE[m.to]; slide(rf, rt); }
+  }
+
+  squareAt(x, y) {
+    const r = this.el.getBoundingClientRect();
+    const f = Math.floor(((x - r.left) / r.width) * 8), rk = Math.floor(((y - r.top) / r.height) * 8);
+    if (f < 0 || f > 7 || rk < 0 || rk > 7) return null;
+    const k = rk * 8 + f;
+    return this.flip ? 63 - k : k;
+  }
+
+  down(e) {
+    if (this.opts.onSquare || !this.interactive || !this.st || e.button > 0) return;
+    const i = this.squareAt(e.clientX, e.clientY);
+    const p = i === null ? null : this.st.b[i];
+    if (!p || C.colorOf(p) !== this.st.turn) return;
+    this.drag = { from: i, x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
+  }
+
+  move(e) {
+    const d = this.drag;
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.on) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+      d.on = true;
+      try { this.el.setPointerCapture(d.id); } catch {}
+      this.sel = d.from;
+      this.render();
+      const src = this.cellOf(d.from).querySelector('.piece');
+      const size = this.cellOf(d.from).getBoundingClientRect().width;
+      d.ghost = src.cloneNode(true);
+      d.ghost.classList.add('ghost');
+      d.ghost.style.cssText = `width:${size * 1.5}px;height:${size * 1.5}px;font-size:${size * 1.4}px`;
+      document.body.append(d.ghost);
+      src.classList.add('lifted');
+      d.src = src;
+    }
+    // фигура висит над пальцем, чтобы её было видно
+    d.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -85%)`;
+    const over = this.squareAt(e.clientX, e.clientY);
+    if (over !== d.over) {
+      if (d.over != null) this.cellOf(d.over).classList.remove('hover');
+      d.over = over;
+      if (over != null && this.moves.some((m) => m.from === d.from && m.to === over)) this.cellOf(over).classList.add('hover');
+    }
+  }
+
+  up(e) {
+    const d = this.drag;
+    if (!d || e.pointerId !== d.id) return;
+    this.drag = null;
+    if (!d.on) return; // обычное касание — обработает click
+    this.dropped = true;
+    setTimeout(() => { this.dropped = false; }, 0);
+    d.ghost.remove();
+    d.src.classList.remove('lifted');
+    if (d.over != null) this.cellOf(d.over).classList.remove('hover');
+    const to = this.squareAt(e.clientX, e.clientY);
+    const cands = this.moves.filter((m) => m.from === d.from && m.to === to);
+    if (cands.length) this.commit(cands, false);
+    else this.render(); // фигура вернулась, выбор остаётся — можно дотронуться до клетки
+  }
+
+  cancelDrag() {
+    const d = this.drag;
+    this.drag = null;
+    if (!d?.on) return;
+    d.ghost.remove();
+    d.src.classList.remove('lifted');
+    this.render();
+  }
+
+  async commit(cands, animate = true) {
+    let m = cands[0];
+    if (cands.length > 1) {
+      const white = this.st.turn === 'w';
+      const pr = await ask('Превратить пешку в…', ['q', 'r', 'b', 'n'].map((p) => ({
+        label: `<span class="piece ${white ? 'w' : 'b'}" style="font-size:40px">${GLYPH[p]}${VS15}</span>`,
+        value: white ? p.toUpperCase() : p,
+      })));
+      m = cands.find((c) => c.promo === pr);
+    }
+    this.sel = null;
+    this.render();
+    this.opts.onMove?.(m, animate);
+  }
+
   async tap(i) {
     if (this.opts.onSquare) return this.opts.onSquare(i);
     if (!this.interactive || !this.st) return;
     if (this.sel !== null) {
       const cands = this.moves.filter((m) => m.from === this.sel && m.to === i);
-      if (cands.length) {
-        let m = cands[0];
-        if (cands.length > 1) {
-          const white = this.st.turn === 'w';
-          const pr = await ask('Превратить пешку в…', ['q', 'r', 'b', 'n'].map((p) => ({
-            label: `<span class="piece ${white ? 'w' : 'b'}" style="font-size:40px">${GLYPH[p]}${VS15}</span>`,
-            value: white ? p.toUpperCase() : p,
-          })));
-          m = cands.find((c) => c.promo === pr);
-        }
-        this.sel = null;
-        this.render();
-        this.opts.onMove?.(m);
-        return;
-      }
+      if (cands.length) return this.commit(cands);
     }
     const p = this.st.b[i];
     this.sel = p && C.colorOf(p) === this.st.turn && this.sel !== i ? i : null;
@@ -108,10 +217,11 @@ class Board {
       if (this.sel === i) cls.push('sel');
       if (i === checkSq) cls.push('check');
       if (this.marks[i]) cls.push(this.marks[i]);
+      const p = st?.b[i];
+      if (this.interactive && p && C.colorOf(p) === st.turn && !this.opts.onSquare) cls.push('mine');
       const cell = this.cells[k];
       cell.className = cls.join(' ');
       let html = '';
-      const p = st?.b[i];
       if (p) html += `<span class="piece ${C.colorOf(p)}">${GLYPH[p.toLowerCase()]}${VS15}</span>`;
       else if (this.stars.has(C.sqName(i))) html += '<span class="star">★</span>';
       if (targets.has(i)) html += p ? '<span class="ring"></span>' : '<span class="dot"></span>';
@@ -135,6 +245,12 @@ function renderHome() {
   const due = dueIds().length;
   $('#puzzles-sub').textContent = (pz ? `Решено ${pz} из ${TOTAL_PZ}` : 'Тренируй глаз: найди лучший ход')
     + (rating.n ? ` · рейтинг ${ratingText()}` : '') + (due ? ` · к повторению: ${due}` : '');
+  if (!G.states.length) loadGame();
+  const live = G.states.length && gameActive();
+  $('#play-head').textContent = live ? 'Продолжить партию' : 'Сыграть с компьютером';
+  $('#play-sub').textContent = live
+    ? `${LEVELS[G.level].name} соперник · ход ${Math.floor(G.moves.length / 2) + 1}`
+    : 'Закрепи знания в настоящей партии';
 }
 
 // ---------------- Список уроков ----------------
@@ -359,20 +475,33 @@ $('#btn-next').onclick = () => {
 };
 
 // ---------------- Партия с компьютером ----------------
+// Сначала экран настроек (#/play/new), затем чистый экран партии (#/play) без лишних кнопок.
 const GKEY = 'chess-tutor-game';
-const LEVELS = [{ depth: 1, noise: 120 }, { depth: 2, noise: 40 }, { depth: 3, noise: 8 }];
-const G = { moves: [], states: [], level: 1, human: 'w', thinking: false };
+const SKEY = 'chess-tutor-play-settings';
+const STKEY = 'chess-tutor-play-stats';
+const LEVELS = [
+  { depth: 1, noise: 120, name: 'Лёгкий', text: 'Часто ошибается. Для первых партий' },
+  { depth: 2, noise: 40, name: 'Средний', text: 'Замечает простые угрозы и зевки' },
+  { depth: 3, noise: 8, name: 'Сильный', text: 'Считает на три хода вперёд' },
+];
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const G = { moves: [], states: [], level: 1, human: 'w', thinking: false, resigned: false, recorded: false, hint: null };
 const playBoard = new Board($('#play-board'), { onMove: onPlayMove });
+let settings = { color: 'w', level: 1, ...JSON.parse(localStorage.getItem(SKEY) || '{}') };
+const saveSettings = () => localStorage.setItem(SKEY, JSON.stringify(settings));
+let stats = JSON.parse(localStorage.getItem(STKEY) || '{}');
 
 function saveGame() {
-  localStorage.setItem(GKEY, JSON.stringify({ moves: G.moves.map(C.uci), level: G.level, human: G.human }));
+  localStorage.setItem(GKEY, JSON.stringify({
+    moves: G.moves.map(C.uci), level: G.level, human: G.human, resigned: G.resigned, recorded: G.recorded,
+  }));
 }
 
 function loadGame() {
   try {
     const d = JSON.parse(localStorage.getItem(GKEY));
     if (!d) return false;
-    G.level = d.level; G.human = d.human;
+    G.level = d.level; G.human = d.human; G.resigned = !!d.resigned; G.recorded = !!d.recorded;
     resetGame();
     for (const u of d.moves) {
       const st = G.states.at(-1);
@@ -386,7 +515,8 @@ function loadGame() {
 
 function resetGame() {
   G.moves = [];
-  G.states = [C.parseFEN('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')];
+  G.states = [C.parseFEN(START_FEN)];
+  G.hint = null;
 }
 
 function san(st, m) {
@@ -417,127 +547,354 @@ const DRAW_MSG = {
   material: 'Ничья: ни у кого не хватает фигур, чтобы поставить мат.',
 };
 
-// Текущее состояние партии: 'play' | 'check' | 'mate' | 'stalemate' | 'repetition' | 'fifty' | 'material'
+// Текущее состояние партии: 'play' | 'check' | 'mate' | 'stalemate' | 'repetition' | 'fifty' | 'material' | 'resign'
 function gameStatus() {
+  if (G.resigned) return 'resign';
   const s = C.status(G.states.at(-1));
   if (s === 'mate' || s === 'stalemate') return s;
   return C.drawReason(G.states, G.moves) || s;
 }
 const isOver = (s) => s !== 'play' && s !== 'check';
+// Идёт ли незаконченная партия (её можно продолжить)
+const gameActive = () => G.states.length > 0 && !isOver(gameStatus());
+function outcome(s = gameStatus()) {
+  if (s === 'resign') return 'loss';
+  if (s === 'mate') return G.states.at(-1).turn === G.human ? 'loss' : 'win';
+  return isOver(s) ? 'draw' : null;
+}
 
-function drawGame() {
+// Взятые фигуры и перевес по материалу
+const VAL = { q: 9, r: 5, b: 3, n: 3, p: 1 };
+const START_N = { q: 1, r: 2, b: 2, n: 2, p: 8 };
+function capturedBy(st, color) {
+  // фигуры соперника, которых не хватает на доске
+  const left = { q: 0, r: 0, b: 0, n: 0, p: 0 };
+  for (const p of st.b) if (p && C.colorOf(p) !== color && p.toLowerCase() !== 'k') left[p.toLowerCase()]++;
+  const out = [];
+  for (const t of 'qrbnp') for (let k = left[t]; k < START_N[t]; k++) out.push(t);
+  return out;
+}
+function materialOf(st, color) {
+  return st.b.reduce((n, p) => n + (p && C.colorOf(p) === color && p.toLowerCase() !== 'k' ? VAL[p.toLowerCase()] : 0), 0);
+}
+function capsHtml(st, color) {
+  const opp = color === 'w' ? 'b' : 'w';
+  const list = capturedBy(st, color).map((t) => `<span class="piece ${opp}">${GLYPH[t]}${VS15}</span>`).join('');
+  const diff = materialOf(st, color) - materialOf(st, opp);
+  return list + (diff > 0 ? `<em>+${diff}</em>` : '');
+}
+
+function drawGame(animate = false) {
   const st = G.states.at(-1);
   const s = gameStatus();
   const over = isOver(s);
+  const myTurn = st.turn === G.human;
+  const comp = G.human === 'w' ? 'b' : 'w';
   playBoard.flip = G.human === 'b';
-  playBoard.set(st, { last: G.moves.at(-1), interactive: !over && !G.thinking && st.turn === G.human });
-  let msg = '';
-  if (s === 'mate') msg = st.turn === G.human ? 'Мат. Компьютер победил — попробуй ещё!' : 'Мат! Победа за тобой! 🏆';
-  else if (DRAW_MSG[s]) msg = DRAW_MSG[s];
-  else if (G.thinking) msg = 'Компьютер думает…';
-  else if (s === 'check') msg = st.turn === G.human ? 'Тебе шах!' : 'Шах!';
-  else msg = st.turn === G.human ? 'Твой ход' : '';
-  const el = $('#play-status');
-  el.textContent = msg;
-  el.className = 'feedback ' + (s === 'mate' && st.turn !== G.human ? 'ok' : s === 'check' || s === 'mate' ? 'bad' : '');
-  const parts = [];
-  G.moves.forEach((m, k) => {
+  playBoard.set(st, { last: G.moves.at(-1), interactive: !over && !G.thinking && myTurn, animate,
+    marks: G.hint ? { [G.hint.from]: 'hintfrom', [G.hint.to]: 'hintto' } : {} });
+
+  $('#opp-name').textContent = `Компьютер · ${LEVELS[G.level].name}`;
+  $('#me-ava').innerHTML = `<span class="piece ${G.human}">♚${VS15}</span>`;
+  $('#opp-row .ava').innerHTML = `<span class="piece ${comp}">♚${VS15}</span>`;
+  $('#me-caps').innerHTML = capsHtml(st, G.human);
+  $('#opp-caps').innerHTML = capsHtml(st, comp);
+
+  const res = outcome(s);
+  let me = '', opp = '', meCls = '', oppCls = '';
+  if (res === 'win') { me = 'Победа'; meCls = 'ok'; opp = s === 'mate' ? 'Мат' : ''; oppCls = 'bad'; }
+  else if (res === 'loss') { me = s === 'resign' ? 'Сдался' : 'Мат'; meCls = 'bad'; opp = 'Победа'; oppCls = 'ok'; }
+  else if (res === 'draw') { me = opp = 'Ничья'; }
+  else if (G.thinking) { opp = 'Думает<i class="dots"><i></i><i></i><i></i></i>'; oppCls = 'think'; }
+  else if (myTurn) { me = s === 'check' ? 'Шах! Защити короля' : 'Твой ход'; meCls = s === 'check' ? 'bad' : 'go'; }
+  $('#me-pill').innerHTML = me; $('#me-pill').className = 'pill ' + meCls;
+  $('#opp-pill').innerHTML = opp; $('#opp-pill').className = 'pill ' + oppCls;
+  $('#me-row').classList.toggle('turn', !over && myTurn);
+  $('#opp-row').classList.toggle('turn', !over && !myTurn);
+
+  const parts = G.moves.map((m, k) => {
     const txt = san(G.states[k], m);
-    parts.push(k % 2 === 0 ? `<b>${k / 2 + 1}.</b> ${txt}` : txt);
+    const cur = k === G.moves.length - 1 ? ' cur' : '';
+    return (k % 2 === 0 ? `<b>${k / 2 + 1}.</b>` : '') + `<span class="mv${cur}">${txt}</span>`;
   });
   const list = $('#move-list');
-  list.innerHTML = parts.join(' ');
-  list.scrollTop = list.scrollHeight;
-  document.querySelectorAll('#level-seg button').forEach((b) => b.classList.toggle('on', +b.dataset.level === G.level));
-  $('#coach-toggle').checked = coachOn;
+  list.innerHTML = G.hint ? `<span class="hint-txt on">Подсказка: ${san(st, G.hint)} — ход отмечен на доске</span>`
+    : parts.join('') || '<span class="hint-txt">Ходи касанием или перетаскивай фигуру пальцем</span>';
+  list.scrollLeft = list.scrollWidth;
+
+  const canUndo = G.moves.some((m, k) => G.states[k].turn === G.human);
+  $('#btn-undo').disabled = !canUndo;
+  $('#play-hint').disabled = over || G.thinking || !myTurn;
+  const end = $('#btn-end');
+  end.classList.toggle('primary', over);
+  end.querySelector('span').textContent = over ? 'Новая партия' : 'Сдаться';
 }
 
 function pushMove(m) {
   const st = G.states.at(-1);
   G.moves.push(m);
   G.states.push(C.makeMove(st, m));
+  G.hint = null;
   saveGame();
 }
 
 // Тренер: перед ходом проверяет, не отдаёт ли ученик материал даром. Можно выключить.
 const CKEY = 'chess-tutor-coach';
 let coachOn = localStorage.getItem(CKEY) !== '0';
+const setCoach = (on) => { coachOn = on; localStorage.setItem(CKEY, on ? '1' : '0'); };
 const PIECE_ACC = { P: 'пешку', N: 'коня', B: 'слона', R: 'ладью', Q: 'ферзя' };
 
 function coachWarning(st, m) {
   if (!coachOn) return null;
   const r = C.blunder(st, m);
   if (!r) return null;
-  if (r.mate) return 'После этого хода соперник поставит тебе мат!';
   const rep = r.reply;
+  if (r.mate) return { text: 'После этого хода соперник поставит тебе мат!', rep };
   if (rep?.captured) {
-    return `Соперник сможет взять ${PIECE_ACC[rep.captured.toUpperCase()]} на ${C.sqName(rep.to)} — и ты потеряешь материал.`;
+    return { text: `Соперник сможет взять ${PIECE_ACC[rep.captured.toUpperCase()]} на ${C.sqName(rep.to)} — и ты потеряешь материал.`, rep };
   }
-  return 'После этого хода соперник выиграет материал. Посмотри, что он атакует.';
+  return { text: 'После этого хода соперник выиграет материал. Посмотри, что он атакует.', rep };
 }
 
-async function onPlayMove(m) {
+// Предупреждение тренера — нижним листом, чтобы доска с отмеченной угрозой оставалась видна
+function coachSheet(st, m, warn) {
+  return new Promise((resolve) => {
+    const marks = { [m.from]: 'sel', [m.to]: 'hintfrom' };
+    if (warn.rep) { marks[warn.rep.from] = 'threat'; marks[warn.rep.to] = 'wrong'; }
+    playBoard.set(st, { last: G.moves.at(-1), interactive: false, marks });
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; sheetOnClose = null; closeSheet(); resolve(v); };
+    openSheet(`
+      <div class="coach-head"><span class="coach-ico">🦉</span><b>Тренер: осторожно!</b></div>
+      <p class="coach-text">${warn.text}${warn.rep ? ' Угроза отмечена на доске красным.' : ''}</p>
+      <div class="sheet-row">
+        <button class="btn ghost" data-act="go">Всё равно ${san(st, m)}</button>
+        <button class="btn primary" data-act="think">Подумаю ещё</button>
+      </div>`, {
+      think: () => finish(false),
+      go: () => finish(true),
+    }, 'coach');
+    sheetOnClose = () => finish(false);
+  });
+}
+
+async function onPlayMove(m, animate) {
   const st = G.states.at(-1);
   const warn = coachWarning(st, m);
   if (warn) {
-    const go = await ask(`Осторожно! ${warn}`, [
-      { label: 'Подумаю ещё', value: false, cls: 'txt primary' },
-      { label: 'Всё равно сходить', value: true, cls: 'txt' },
-    ]);
+    haptic();
+    const go = await coachSheet(st, m, warn);
     if (!go || G.states.at(-1) !== st) { drawGame(); return; }
   }
   pushMove(m);
-  drawGame();
-  maybeComputer();
+  haptic();
+  afterMove(animate && !warn);
 }
 
+function afterMove(animate) {
+  const over = isOver(gameStatus());
+  if (!over && G.states.at(-1).turn !== G.human) G.thinking = true;
+  drawGame(animate); // одна перерисовка, чтобы не оборвать анимацию хода
+  if (over) finishGame();
+  else if (G.thinking) computerMove();
+}
+
+let compTimer = 0;
 function maybeComputer() {
   const st = G.states.at(-1);
   if (st.turn === G.human || isOver(gameStatus())) return;
   G.thinking = true;
   drawGame();
-  setTimeout(() => {
+  computerMove();
+}
+function computerMove() {
+  const st = G.states.at(-1);
+  clearTimeout(compTimer);
+  const t0 = Date.now();
+  compTimer = setTimeout(() => {
     const { depth, noise } = LEVELS[G.level];
     const m = C.bestMove(st, depth, noise);
-    G.thinking = false;
-    if (m && G.states.at(-1) === st) pushMove(m);
-    drawGame();
-  }, 350);
+    // ход компьютера не мгновенный, чтобы глаз успевал за ним
+    compTimer = setTimeout(() => {
+      if (G.states.at(-1) !== st) return; // партию успели изменить (ход назад, новая партия)
+      G.thinking = false;
+      if (m) { pushMove(m); haptic(); afterMove(true); }
+      else drawGame();
+    }, Math.max(0, 450 - (Date.now() - t0)));
+  }, 60);
 }
 
-async function newGame() {
-  const color = await ask('Чем будешь играть?', [
-    { label: `<span class="piece w">♚${VS15}</span>`, value: 'w' },
-    { label: `<span class="piece b">♚${VS15}</span>`, value: 'b' },
-  ]);
-  G.human = color;
-  G.thinking = false;
-  resetGame();
-  saveGame();
-  drawGame();
-  maybeComputer();
-}
-
-$('#btn-new').onclick = newGame;
-$('#btn-undo').onclick = () => {
-  if (G.thinking) return;
-  // откатываем до последнего хода человека
-  do { G.moves.pop(); G.states.pop(); } while (G.states.length > 1 && G.states.at(-1).turn !== G.human);
-  saveGame();
-  drawGame();
-  maybeComputer();
+// ---------- Итог партии ----------
+const RESULT = {
+  win: { icon: '🏆', title: 'Победа!' },
+  loss: { icon: '💪', title: 'Поражение' },
+  draw: { icon: '½', title: 'Ничья' },
 };
-document.querySelectorAll('#level-seg button').forEach((b) => {
-  b.onclick = () => { G.level = +b.dataset.level; saveGame(); drawGame(); };
+function statLine(level) {
+  const x = stats[level];
+  if (!x) return '';
+  return `Победы ${x.w} · ничьи ${x.d} · поражения ${x.l}`;
+}
+function finishGame() {
+  const s = gameStatus();
+  const res = outcome(s);
+  if (!G.recorded && G.moves.length >= 2) {
+    const x = (stats[G.level] ??= { w: 0, d: 0, l: 0 });
+    x[res[0]]++;
+    localStorage.setItem(STKEY, JSON.stringify(stats));
+    G.recorded = true;
+    saveGame();
+  }
+  haptic();
+  const why = s === 'mate' ? (res === 'win' ? 'Ты поставил мат. Отличная партия!' : 'Компьютер поставил мат. Посмотри, где была ошибка, — можно вернуть ходы назад.')
+    : s === 'resign' ? 'Ты сдал партию.' : DRAW_MSG[s];
+  setTimeout(() => openSheet(`
+    <div class="result ${res}">
+      <div class="result-icon">${RESULT[res].icon}</div>
+      <h3>${RESULT[res].title}</h3>
+      <p>${why}</p>
+      <p class="muted">Соперник «${LEVELS[G.level].name}»${statLine(G.level) ? `<br>${statLine(G.level)}` : ''}</p>
+    </div>
+    <button class="btn primary big" data-act="again">Сыграть ещё</button>
+    <div class="sheet-row">
+      <button class="btn ghost" data-act="look">Посмотреть доску</button>
+      <button class="btn ghost" data-act="setup">Настройки</button>
+    </div>`, {
+    again: () => { closeSheet(); startGame(); },
+    look: closeSheet,
+    setup: () => { closeSheet(); location.hash = '#/play/new'; },
+  }), s === 'resign' ? 0 : 700);
+}
+
+// ---------- Нижний лист ----------
+let sheetOnClose = null;
+function openSheet(html, actions = {}, kind = '') {
+  $('#sheet').dataset.kind = kind;
+  $('#sheet-body').innerHTML = html;
+  $('#sheet-body').onclick = (e) => {
+    const b = e.target.closest('[data-act]');
+    if (b && actions[b.dataset.act]) actions[b.dataset.act](b);
+  };
+  const back = $('#sheet');
+  back.hidden = false;
+  requestAnimationFrame(() => back.classList.add('open'));
+}
+function closeSheet() {
+  const back = $('#sheet');
+  back.classList.remove('open');
+  setTimeout(() => { back.hidden = true; }, 220);
+}
+$('#sheet').addEventListener('click', (e) => {
+  if (e.target.id !== 'sheet') return;
+  if (sheetOnClose) sheetOnClose(); else closeSheet();
 });
 
-$('#coach-toggle').onchange = (e) => {
-  coachOn = e.target.checked;
-  localStorage.setItem(CKEY, coachOn ? '1' : '0');
+// ---------- Кнопки партии ----------
+$('#btn-undo').onclick = () => {
+  if ($('#btn-undo').disabled) return;
+  // можно передумать, даже пока компьютер думает над ответом
+  clearTimeout(compTimer);
+  G.thinking = false;
+  // откатываем до последнего хода человека
+  do { G.moves.pop(); G.states.pop(); } while (G.states.length > 1 && G.states.at(-1).turn !== G.human);
+  G.resigned = false;
+  G.hint = null;
+  saveGame();
+  haptic();
+  drawGame();
+};
+$('#play-hint').onclick = () => {
+  if ($('#play-hint').disabled) return;
+  const st = G.states.at(-1);
+  if (G.hint) return;
+  $('#play-hint').disabled = true;
+  setTimeout(() => {
+    if (G.states.at(-1) !== st) return;
+    G.hint = C.bestMove(st, 2, 0);
+    haptic();
+    drawGame();
+  }, 30);
+};
+$('#btn-end').onclick = async () => {
+  if (isOver(gameStatus())) { location.hash = '#/play/new'; return; }
+  if (G.moves.length < 2) { location.hash = '#/play/new'; return; }
+  const ok = await ask('Сдаться и закончить партию?', [
+    { label: 'Играть дальше', value: false, cls: 'txt primary' },
+    { label: 'Сдаться', value: true, cls: 'txt' },
+  ]);
+  if (!ok) return;
+  clearTimeout(compTimer);
+  G.thinking = false;
+  G.resigned = true;
+  saveGame();
+  drawGame();
+  finishGame();
+};
+$('#btn-settings').onclick = () => {
+  const levelBtns = LEVELS.map((l, k) => `<button data-act="level" data-level="${k}" class="${k === G.level ? 'on' : ''}">${l.name}</button>`).join('');
+  openSheet(`
+    <h3 class="sheet-title">Настройки партии</h3>
+    <h4 class="setup-h">Соперник</h4>
+    <div class="seg">${levelBtns}</div>
+    <label class="toggle-row">
+      <span><b>Тренер</b><small>Предупредит, если отдаёшь фигуру даром</small></span>
+      <input type="checkbox" class="switch" id="coach-sheet" ${coachOn ? 'checked' : ''}>
+    </label>
+    <button class="btn primary big" data-act="done">Готово</button>
+    <button class="link-btn" data-act="new">Начать новую партию</button>`, {
+    level: (b) => {
+      G.level = settings.level = +b.dataset.level;
+      saveGame(); saveSettings(); drawGame();
+      b.parentNode.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    },
+    done: closeSheet,
+    new: () => { closeSheet(); location.hash = '#/play/new'; },
+  });
+  $('#coach-sheet').onchange = (e) => setCoach(e.target.checked);
 };
 
+function startGame() {
+  clearTimeout(compTimer);
+  G.human = settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
+  G.level = settings.level;
+  G.thinking = false; G.resigned = false; G.recorded = false;
+  resetGame();
+  saveGame();
+  if (location.hash !== '#/play') location.hash = '#/play';
+  else openPlay();
+}
+
+// ---------- Экран настроек ----------
+function renderSetup() {
+  $('#setup-back').href = gameActive() ? '#/play' : '#/';
+  document.querySelectorAll('#color-pick button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.color === settings.color);
+    b.setAttribute('aria-checked', b.dataset.color === settings.color);
+  });
+  $('#level-pick').innerHTML = LEVELS.map((l, k) => `
+    <button data-level="${k}" role="radio" aria-checked="${k === settings.level}" class="level-card ${k === settings.level ? 'on' : ''}">
+      <span class="lv-dots">${'<i></i>'.repeat(k + 1)}</span>
+      <span class="lv-text"><b>${l.name}</b><small>${l.text}</small>${statLine(k) ? `<small class="lv-stat">${statLine(k)}</small>` : ''}</span>
+      <span class="radio"></span>
+    </button>`).join('');
+  $('#coach-setup').checked = coachOn;
+  $('#btn-start').textContent = gameActive() ? 'Начать новую партию' : 'Начать партию';
+}
+$('#color-pick').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  settings.color = b.dataset.color; saveSettings(); haptic(); renderSetup();
+};
+$('#level-pick').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  settings.level = +b.dataset.level; saveSettings(); haptic(); renderSetup();
+};
+$('#coach-setup').onchange = (e) => setCoach(e.target.checked);
+$('#btn-start').onclick = () => { haptic(); startGame(); };
+
 function openPlay() {
-  if (!G.states.length && !loadGame()) resetGame();
+  if (!G.states.length) loadGame();
   drawGame();
   maybeComputer();
 }
@@ -887,9 +1244,16 @@ function route() {
   const h = location.hash || '#/';
   const [, page, id] = h.split('/');
   for (const s of document.querySelectorAll('.screen')) s.hidden = true;
+  $('#sheet').hidden = true; $('#sheet').classList.remove('open');
+  if (page !== 'play') { clearTimeout(compTimer); G.thinking = false; }
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
   else if (page === 'lessons') { $('#lessons').hidden = false; renderLessons(); }
-  else if (page === 'play') { $('#play').hidden = false; openPlay(); }
+  else if (page === 'play' && id === 'new') { $('#setup').hidden = false; if (!G.states.length) loadGame(); renderSetup(); }
+  else if (page === 'play') {
+    if (!G.states.length) loadGame();
+    if (!G.states.length || (isOver(gameStatus()) && !G.moves.length)) { location.replace('#/play/new'); return; }
+    $('#play').hidden = false; openPlay();
+  }
   else if (page === 'puzzles') { $('#puzzles').hidden = false; renderPuzzleList(); }
   else if (page === 'puzzle') { $('#puzzle').hidden = false; openPuzzle(id, h.split('/')[3] ? +h.split('/')[3] - 1 : undefined); }
   else { $('#home').hidden = false; renderHome(); }

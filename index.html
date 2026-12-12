@@ -30,7 +30,7 @@
     </a>
     <a class="play-card" href="#/play">
       <span class="play-icon">♞</span>
-      <span><b>Сыграть с компьютером</b><small>Закрепи знания в настоящей партии</small></span>
+      <span><b id="play-head">Сыграть с компьютером</b><small id="play-sub">Закрепи знания в настоящей партии</small></span>
       <span class="chev">›</span>
     </a>
     <a class="play-card alt" href="#/puzzles">
@@ -109,30 +109,69 @@
     <p id="puzzle-meta" class="credit"></p>
   </section>
 
+  <!-- Настройки перед партией -->
+  <section id="setup" class="screen" hidden>
+    <header class="bar-top">
+      <a href="#/" class="back" id="setup-back" aria-label="Назад">‹</a>
+      <h2>Новая партия</h2>
+      <span></span>
+    </header>
+    <div class="setup-body">
+      <h3 class="setup-h">Играю за</h3>
+      <div class="color-pick" id="color-pick" role="radiogroup">
+        <button data-color="w" role="radio"><span class="kdisk"><span class="piece w">♚︎</span></span><small>Белые</small></button>
+        <button data-color="r" role="radio"><span class="kdisk r"><span class="piece w">♚︎</span><span class="piece b">♚︎</span></span><small>Случайно</small></button>
+        <button data-color="b" role="radio"><span class="kdisk b"><span class="piece b">♚︎</span></span><small>Чёрные</small></button>
+      </div>
+      <h3 class="setup-h">Соперник</h3>
+      <div class="level-pick" id="level-pick" role="radiogroup"></div>
+      <label class="toggle-row">
+        <span><b>Тренер</b><small>Предупредит, если отдаёшь фигуру даром</small></span>
+        <input type="checkbox" id="coach-setup" class="switch">
+      </label>
+    </div>
+    <div class="setup-foot">
+      <button id="btn-start" class="btn primary big">Начать партию</button>
+    </div>
+  </section>
+
   <!-- Игра -->
   <section id="play" class="screen" hidden>
     <header class="bar-top">
       <a href="#/" class="back" aria-label="Назад">‹</a>
-      <h2>Партия</h2>
-      <span></span>
+      <h2 id="play-title">Партия</h2>
+      <button id="btn-settings" class="icon-btn" aria-label="Настройки">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+      </button>
     </header>
-    <div class="seg" id="level-seg">
-      <button data-level="0">Лёгкий</button>
-      <button data-level="1">Средний</button>
-      <button data-level="2">Сильный</button>
+    <div class="play-main">
+      <div class="player" id="opp-row">
+        <span class="ava">♞</span>
+        <span class="who"><b id="opp-name">Компьютер</b><span class="caps" id="opp-caps"></span></span>
+        <span class="pill" id="opp-pill"></span>
+      </div>
+      <div id="play-board" class="board play-board"></div>
+      <div class="player" id="me-row">
+        <span class="ava" id="me-ava">♔</span>
+        <span class="who"><b>Ты</b><span class="caps" id="me-caps"></span></span>
+        <span class="pill" id="me-pill"></span>
+      </div>
+      <div id="move-list" class="move-strip"></div>
     </div>
-    <label class="toggle-row">
-      <span><b>Тренер</b><small>Предупредит, если отдаёшь фигуру даром</small></span>
-      <input type="checkbox" id="coach-toggle" class="switch" checked>
-    </label>
-    <p id="play-status" class="feedback"></p>
-    <div class="board-wrap"><div id="play-board" class="board"></div></div>
-    <div id="move-list" class="move-list"></div>
-    <div class="actions">
-      <button id="btn-undo" class="btn ghost">Ход назад</button>
-      <button id="btn-new" class="btn primary">Новая партия</button>
-    </div>
+    <nav class="toolbar">
+      <button id="btn-undo" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span>Ход назад</span></button>
+      <button id="play-hint" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg><span>Подсказка</span></button>
+      <button id="btn-end" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg><span>Сдаться</span></button>
+    </nav>
   </section>
+
+  <!-- Нижние листы: настройки во время партии и итог партии -->
+  <div id="sheet" class="sheet-back" hidden>
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="grab"></div>
+      <div id="sheet-body"></div>
+    </div>
+  </div>
 
   <!-- Выбор фигуры при превращении / цвета -->
   <div id="modal" class="modal" hidden>
@@ -142,6 +181,7 @@
     </div>
   </div>
 
+  <label id="haptic" hidden><input type="checkbox" switch></label>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
