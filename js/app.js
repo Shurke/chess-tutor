@@ -243,6 +243,7 @@ function renderHome() {
     : `Пройдено ${done} из ${total}` + (nextL ? ` · дальше: ${nextL.title}` : ' · все пройдены 🏆');
   const pz = totalSolved();
   const due = dueIds().length;
+  $('#quick-sub').textContent = rating.n ? `Сразу к задаче · рейтинг ${ratingText()}${R.isProvisional(rating) ? ' (примерный)' : ''}` : 'Сразу к задаче твоего уровня';
   $('#puzzles-sub').textContent = (pz ? `Решено ${pz} из ${TOTAL_PZ}` : 'Тренируй глаз: найди лучший ход')
     + (rating.n ? ` · рейтинг ${ratingText()}${R.isProvisional(rating) ? ' (примерный)' : ''}` : '') + (due ? ` · к повторению: ${due}` : '');
   if (!G.states.length) loadGame();
