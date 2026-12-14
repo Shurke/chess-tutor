@@ -431,3 +431,90 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
   .toolbar { grid-column: 2; grid-row: 6; padding: 8px 0; }
   .player, .move-strip, .toolbar { width: 100%; }
 }
+
+/* ================= Широкий экран: окно приложения с боковой панелью ================= */
+#side { display: none; }
+@media (min-width: 960px) {
+  html, body { height: 100%; overflow: hidden; }
+  body { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 0; background: var(--bg-2);
+    padding: 10px 10px 10px 0; min-height: 0; }
+  #side { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 12px 12px; overflow-y: auto; }
+  .side-brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px 18px; }
+  .side-brand b { display: block; font-size: 15px; letter-spacing: -.01em; }
+  .side-brand small { display: block; font-size: 12px; color: var(--muted); }
+  .side-logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 24px; color: #fff;
+    background: linear-gradient(var(--accent-hi), var(--accent)); box-shadow: var(--hi-acc), 0 0 0 1px var(--accent-lo), 0 4px 10px -4px rgba(47, 125, 85, .6); }
+  .side-link { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 9px;
+    font-size: 14px; font-weight: 550; color: var(--ink-2); transition: background .12s, color .12s; }
+  .side-link .ico { font-size: 17px; color: var(--muted); }
+  .side-link .glyph { width: 17px; font-size: 18px; text-align: center; color: var(--muted); }
+  .side-link em { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .side-link em.badge { color: #fff; background: var(--accent); border-radius: 99px; padding: 1px 7px; }
+  .side-link:hover { background: rgba(var(--sh), .05); color: var(--ink); }
+  body[data-nav="home"] [data-nav="home"], body[data-nav="lessons"] [data-nav="lessons"], body[data-nav="random"] [data-nav="random"],
+  body[data-nav="puzzles"] [data-nav="puzzles"], body[data-nav="play"] [data-nav="play"] {
+    background: var(--card); color: var(--ink); box-shadow: var(--hi), var(--e1); }
+  body[data-nav="home"] [data-nav="home"] .ico, body[data-nav="lessons"] [data-nav="lessons"] .ico, body[data-nav="random"] [data-nav="random"] .ico,
+  body[data-nav="puzzles"] [data-nav="puzzles"] .ico, body[data-nav="play"] [data-nav="play"] .ico { color: var(--accent); }
+
+  #main { position: relative; background: var(--bg); border-radius: 14px; overflow-y: auto; overflow-x: hidden; min-height: 0;
+    box-shadow: 0 0 0 1px var(--hair-2), 0 1px 2px rgba(var(--sh), .06), 0 8px 24px -8px rgba(var(--sh), .14); scrollbar-gutter: stable; }
+  .screen { max-width: 760px; padding: 20px 32px 40px; }
+  .back { display: none; }
+  .bar-top { grid-template-columns: minmax(0, 1fr) auto; height: 52px; }
+  .bar-top h2 { text-align: left; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+
+  /* Главная: плитки 2×2 */
+  #home:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: start; max-width: 860px; padding-top: 36px; }
+  #home .top { grid-column: 1 / -1; padding: 0 4px 12px; }
+  #home .play-card { margin: 0; flex-direction: column; align-items: flex-start; gap: 22px; padding: 20px; min-height: 168px; }
+  #home .play-card .chev { position: absolute; right: 18px; top: 20px; }
+  #home .play-card { position: relative; }
+  #home .play-card b { font-size: 18px; margin-bottom: 3px; }
+  #home .play-card small { font-size: 13.5px; }
+
+  /* Урок и задача: доска слева, пояснения и кнопки справа */
+  #lesson:not([hidden]), #puzzle:not([hidden]) { max-width: 1180px; display: grid; column-gap: 28px; align-content: start;
+    grid-template-columns: auto minmax(280px, 360px); grid-template-rows: auto auto auto auto auto 1fr;
+    --bsize: min(100dvh - 120px, 100vw - 236px - 10px - 64px - 28px - 360px, 760px); }
+  #lesson > *, #puzzle > * { grid-column: 2; }
+  #lesson .bar-top, #puzzle .bar-top { grid-column: 1 / -1; margin-bottom: 8px; }
+  #lesson .board-wrap, #puzzle .board-wrap { grid-column: 1; grid-row: 2 / -1; margin: 0; }
+  #lesson .board, #puzzle .board { --size: var(--bsize); }
+  #lesson .dots { margin-top: 0; }
+  #lesson .text-card, #puzzle .text-card { align-items: flex-start; min-height: 0; padding: 16px 18px; }
+  #lesson .text-card p, #puzzle .text-card p { font-size: 16.5px; line-height: 1.5; }
+  #lesson .feedback, #puzzle .feedback { text-align: left; margin: 14px 2px 2px; }
+  #lesson .actions, #puzzle .actions { flex-wrap: wrap; }
+  #puzzle .credit { text-align: left; margin-left: 2px; }
+
+  /* Настройки партии */
+  #setup:not([hidden]) { min-height: 100%; max-width: 640px; }
+
+  /* Партия: доска слева, игроки, ходы и кнопки справа */
+  #play:not([hidden]) { max-width: 1180px; height: 100%; padding: 20px 32px; display: grid;
+    grid-template-columns: auto minmax(280px, 360px); grid-template-rows: auto auto minmax(0, 1fr) auto auto; column-gap: 28px; align-content: start;
+    --bsize: min(100dvh - 120px, 100vw - 236px - 10px - 64px - 28px - 360px, 760px); }
+  #play .bar-top { grid-column: 1 / -1; padding: 0; margin-bottom: 8px; }
+  .play-main { display: contents; }
+  .board.play-board { --size: var(--bsize); grid-column: 1; grid-row: 2 / -1; border-radius: 10px; margin: 0;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .16), 0 2px 3px rgba(var(--sh), .12), 0 10px 20px -6px rgba(var(--sh), .2), 0 28px 48px -16px rgba(var(--sh), .3); }
+  #opp-row { grid-column: 2; grid-row: 2; }
+  .move-strip { grid-column: 2; grid-row: 3; }
+  #me-row { grid-column: 2; grid-row: 4; }
+  .toolbar { grid-column: 2; grid-row: 5; padding: 8px 0 0; }
+  .player, .move-strip, .toolbar { width: 100%; }
+  .player { background: var(--card); border-radius: 14px; box-shadow: var(--e1); height: 60px; }
+  .move-strip { height: auto; min-height: 0; flex-wrap: wrap; align-content: flex-start; white-space: normal; overflow-y: auto; overflow-x: hidden;
+    -webkit-mask-image: none; mask-image: none; padding: 12px 8px; margin: 8px 0; row-gap: 2px; }
+  .move-strip b { margin-left: 0; min-width: 28px; text-align: right; color: var(--muted); font-weight: 500; }
+  .move-strip .mv { min-width: 64px; }
+  .move-strip b ~ b { margin-left: 0; }
+
+  .sheet-back { align-items: center; }
+  .sheet { border-radius: 20px; width: min(440px, calc(100% - 40px)); padding-bottom: 18px; transform: translateY(16px) scale(.98); opacity: 0;
+    transition: transform .2s var(--ease), opacity .16s; }
+  .sheet-back.open .sheet { opacity: 1; }
+  .grab { display: none; }
+  .sheet-back[data-kind="coach"] { align-items: flex-end; padding-bottom: 24px; }
+}

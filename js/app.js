@@ -466,6 +466,7 @@ $('#btn-next').onclick = () => {
   if (!isLastStep()) { L.i++; startStep(); return; }
   progress[L.lesson.id] = true;
   saveProgress();
+  renderSide();
   const idx = ALL_LESSONS.indexOf(L.lesson);
   const next = ALL_LESSONS[idx + 1];
   ask(`Урок «${L.lesson.title}» пройден`, [
@@ -748,6 +749,7 @@ function finishGame() {
     saveGame();
   }
   haptic();
+  renderSide();
   const why = s === 'mate' ? (res === 'win' ? 'Ты поставил мат. Отличная партия!' : 'Компьютер поставил мат. Посмотри, где была ошибка, — можно вернуть ходы назад.')
     : s === 'resign' ? 'Ты сдал партию.' : DRAW_MSG[s];
   setTimeout(() => openSheet(`
@@ -1018,6 +1020,7 @@ function rateRandom(solved) {
   rating.last = rating.r - before;
   rating.cur = null;
   saveRating();
+  renderSide();
   return rating.last;
 }
 const signed = (d) => (d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0');
@@ -1263,8 +1266,26 @@ function route() {
   else if (page === 'puzzles') { $('#puzzles').hidden = false; renderPuzzleList(); }
   else if (page === 'puzzle') { $('#puzzle').hidden = false; openPuzzle(id, h.split('/')[3] ? +h.split('/')[3] - 1 : undefined); }
   else { $('#home').hidden = false; renderHome(); }
+  document.body.dataset.nav = page === 'lesson' ? 'lessons' : page === 'puzzle' ? (id === 'random' ? 'random' : 'puzzles') : page || 'home';
+  renderSide();
   window.scrollTo(0, 0);
+  $('#main').scrollTop = 0;
 }
+
+// Боковая панель (широкие экраны): короткие счётчики у разделов
+function renderSide() {
+  if (!wide.matches) return;
+  const done = ALL_LESSONS.filter((l) => progress[l.id]).length;
+  $('#side-lessons').textContent = `${done}/${ALL_LESSONS.length}`;
+  $('#side-rating').textContent = rating.n ? `${rating.r}` : '';
+  const due = dueIds().length;
+  $('#side-due').textContent = due ? `${due}` : '';
+  $('#side-due').classList.toggle('badge', !!due);
+  if (!G.states.length) loadGame();
+  $('#side-play').textContent = G.states.length > 1 && gameActive() ? 'идёт' : '';
+}
+const wide = matchMedia('(min-width: 960px)');
+wide.addEventListener('change', renderSide);
 window.addEventListener('hashchange', route);
 route();
 
