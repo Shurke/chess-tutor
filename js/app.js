@@ -1249,8 +1249,14 @@ $('#pz-next').onclick = () => {
 };
 
 // ---------------- Навигация ----------------
+// Глубина экрана: при возврате «наверх» анимация идёт в обратную сторону
+const DEPTH = { '': 0, lessons: 1, puzzles: 1, play: 1, lesson: 2, puzzle: 2 };
+let lastDepth = 0;
 function route() {
   const h = location.hash || '#/';
+  const depth = DEPTH[h.split('/')[1] || ''] ?? 0;
+  document.body.classList.toggle('back-nav', depth < lastDepth);
+  lastDepth = depth;
   const [, page, id] = h.split('/');
   for (const s of document.querySelectorAll('.screen')) s.hidden = true;
   $('#sheet').hidden = true; $('#sheet').classList.remove('open');
