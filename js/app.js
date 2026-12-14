@@ -73,6 +73,9 @@ class Board {
     this.cells = [];
     this.drag = null;
     this.hints = [];
+    // кэш последнего состояния каждой клетки: DOM трогаем только там, где что-то поменялось
+    this.cls = new Array(64).fill('');
+    this.html = new Array(64).fill(null);
     for (let k = 0; k < 64; k++) {
       const d = document.createElement('div');
       d.addEventListener('click', () => {
@@ -197,6 +200,7 @@ class Board {
     if (!d?.on) return;
     d.ghost.remove();
     d.src.classList.remove('lifted');
+    if (d.over != null) this.cellOf(d.over).classList.remove('hover');
     this.render();
   }
 
@@ -242,7 +246,8 @@ class Board {
       const p = st?.b[i];
       if (this.interactive && p && C.colorOf(p) === st.turn && !this.opts.onSquare) cls.push('mine');
       const cell = this.cells[k];
-      cell.className = cls.join(' ');
+      const c = cls.join(' ');
+      if (this.cls[k] !== c) { cell.className = c; this.cls[k] = c; }
       let html = '';
       if (p) html += `<span class="piece ${C.colorOf(p)}">${GLYPH[p.toLowerCase()]}${VS15}</span>`;
       else if (this.stars.has(C.sqName(i))) html += '<span class="star">★</span>';
@@ -251,7 +256,7 @@ class Board {
       const left = this.flip ? f === 7 : f === 0;
       if (bottom) html += `<span class="coord f">${'abcdefgh'[f]}</span>`;
       if (left) html += `<span class="coord r">${8 - r}</span>`;
-      cell.innerHTML = html;
+      if (this.html[k] !== html) { cell.innerHTML = html; this.html[k] = html; }
     }
   }
 }
