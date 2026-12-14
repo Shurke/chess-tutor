@@ -544,6 +544,7 @@ function loadGame() {
 }
 
 function resetGame() {
+  G.view = null;
   G.moves = [];
   G.states = [C.parseFEN(START_FEN)];
   G.hint = null;
@@ -614,15 +615,37 @@ function capsHtml(st, color) {
   return list + (diff > 0 ? `<em>+${diff}</em>` : '');
 }
 
+// Обозначение хода считается один раз и запоминается за объектом хода.
+const sanCache = new WeakMap();
+const sanOf = (k) => {
+  const m = G.moves[k];
+  let t = sanCache.get(m);
+  if (t === undefined) { t = san(G.states[k], m); sanCache.set(m, t); }
+  return t;
+};
+
+// Просмотр истории: G.view — номер показанной позиции (null — текущая).
+const viewing = () => G.view != null && G.view < G.states.length - 1;
+function setView(v) {
+  const last = G.states.length - 1;
+  v = Math.max(0, Math.min(last, v));
+  G.view = v === last ? null : v;
+  haptic();
+  drawGame();
+}
+
 function drawGame(animate = false) {
-  const st = G.states.at(-1);
+  const now = G.states.at(-1);
+  const view = viewing();
+  const st = view ? G.states[G.view] : now;
   const s = gameStatus();
   const over = isOver(s);
-  const myTurn = st.turn === G.human;
+  const myTurn = now.turn === G.human;
   const comp = G.human === 'w' ? 'b' : 'w';
   playBoard.flip = G.human === 'b';
-  playBoard.set(st, { last: G.moves.at(-1), interactive: !over && !G.thinking && myTurn, animate,
-    marks: G.hint ? { [G.hint.from]: 'hintfrom', [G.hint.to]: 'hintto' } : {} });
+  playBoard.set(st, { last: view ? G.moves[G.view - 1] : G.moves.at(-1), interactive: !view && !over && !G.thinking && myTurn, animate,
+    marks: G.hint && !view ? { [G.hint.from]: 'hintfrom', [G.hint.to]: 'hintto' } : {} });
+  $('#play').classList.toggle('is-viewing', view);
 
   $('#opp-name').textContent = `Компьютер · ${LEVELS[G.level].name}`;
   $('#me-ava').innerHTML = `<span class="piece ${G.human}">♚${VS15}</span>`;
@@ -642,25 +665,37 @@ function drawGame(animate = false) {
   $('#me-row').classList.toggle('turn', !over && myTurn);
   $('#opp-row').classList.toggle('turn', !over && !myTurn);
 
+  const curK = view ? G.view - 1 : G.moves.length - 1;
   const parts = G.moves.map((m, k) => {
-    const txt = san(G.states[k], m);
-    const cur = k === G.moves.length - 1 ? ' cur' : '';
-    return (k % 2 === 0 ? `<b>${k / 2 + 1}.</b>` : '') + `<span class="mv${cur}">${txt}</span>`;
+    const cur = k === curK ? ' cur' : '';
+    // номер хода по цвету: если партия началась с хода чёрных, первая запись — «1…»
+    return (k % 2 === 0 ? `<b>${k / 2 + 1}.</b>` : '') + `<button class="mv${cur}" data-ply="${k + 1}">${sanOf(k)}</button>`;
   });
   const list = $('#move-list');
-  list.innerHTML = G.hint ? `<span class="hint-txt on">Подсказка: ${san(st, G.hint)} — ход отмечен на доске</span>`
-    : parts.join('') || '<span class="hint-txt">Ходи касанием или перетаскивай фигуру пальцем</span>';
-  list.scrollLeft = list.scrollWidth;
+  list.innerHTML = G.hint && !view ? `<span class="hint-txt on">Подсказка: ${san(st, G.hint)} — ход отмечен на доске</span>`
+    : (parts.join('') || `<span class="hint-txt">${fine.matches ? 'Ходи щелчком или перетаскивай фигуру мышью' : 'Ходи касанием или перетаскивай фигуру пальцем'}</span>`)
+      + (view ? '<button class="live-btn" data-ply="live">Вернуться к партии</button>' : '');
+  const curEl = list.querySelector('.mv.cur');
+  if (!view) list.scrollLeft = list.scrollWidth;
+  if (curEl) curEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
   const canUndo = G.moves.some((m, k) => G.states[k].turn === G.human);
   $('#btn-undo').disabled = !canUndo;
-  $('#play-hint').disabled = over || G.thinking || !myTurn;
+  $('#play-hint').disabled = over || G.thinking || !myTurn || view;
   const end = $('#btn-end');
   end.classList.toggle('primary', over);
   end.querySelector('span').textContent = over ? 'Новая партия' : 'Сдаться';
 }
 
+$('#move-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ply]');
+  if (!b) return;
+  setView(b.dataset.ply === 'live' ? Infinity : +b.dataset.ply);
+});
+const fine = matchMedia('(pointer: fine)');
+
 function pushMove(m) {
+  G.view = null;
   const st = G.states.at(-1);
   G.moves.push(m);
   G.states.push(C.makeMove(st, m));
@@ -882,7 +917,9 @@ const SHORTCUTS = {
   },
   lesson: { KeyH: () => clickIf('#btn-hint'), KeyR: () => clickIf('#btn-retry'), Enter: () => clickIf('#btn-next'), ArrowRight: () => clickIf('#btn-next') },
   puzzle: { KeyH: () => clickIf('#pz-hint'), KeyR: () => clickIf('#pz-retry'), KeyN: () => clickIf('#pz-next'), Enter: () => Z.solved && clickIf('#pz-next') },
-  play: { KeyU: () => clickIf('#btn-undo'), Backspace: () => clickIf('#btn-undo'), KeyH: () => clickIf('#play-hint'), KeyN: () => { location.hash = '#/play/new'; }, Comma: () => clickIf('#btn-settings') },
+  play: { ArrowLeft: () => setView((G.view ?? G.states.length - 1) - 1), ArrowRight: () => G.view != null && setView(G.view + 1),
+    Home: () => setView(0), End: () => G.view != null && setView(Infinity),
+    KeyU: () => clickIf('#btn-undo'), Backspace: () => clickIf('#btn-undo'), KeyH: () => clickIf('#play-hint'), KeyN: () => { location.hash = '#/play/new'; }, Comma: () => clickIf('#btn-settings') },
   setup: {
     Digit1: () => pickLevel(0), Digit2: () => pickLevel(1), Digit3: () => pickLevel(2),
     KeyW: () => pickColor('w'), KeyB: () => pickColor('b'), KeyR: () => pickColor('r'), Enter: () => clickIf('#btn-start'),
@@ -917,6 +954,7 @@ $('#btn-undo').onclick = () => {
   clearTimeout(compTimer);
   G.thinking = false;
   // откатываем до последнего хода человека
+  G.view = null;
   do { G.moves.pop(); G.states.pop(); } while (G.states.length > 1 && G.states.at(-1).turn !== G.human);
   G.resigned = false;
   G.hint = null;
