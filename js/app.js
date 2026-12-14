@@ -2,6 +2,7 @@ import * as C from './chess.js';
 import { SECTIONS, ALL_LESSONS } from './lessons.js';
 import { PUZZLE_SETS, EXTRA_PUZZLES } from './puzzles.js';
 import * as R from './rating.js';
+import { icon, glyphIcon } from './icons.js';
 
 const $ = (s) => document.querySelector(s);
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -240,7 +241,7 @@ function renderHome() {
   const done = ALL_LESSONS.filter((l) => progress[l.id]).length;
   const nextL = ALL_LESSONS.find((l) => !progress[l.id]);
   $('#lessons-sub').textContent = !done ? 'С нуля: доска, фигуры, правила'
-    : `Пройдено ${done} из ${total}` + (nextL ? ` · дальше: ${nextL.title}` : ' · все пройдены 🏆');
+    : `Пройдено ${done} из ${total}` + (nextL ? ` · дальше: ${nextL.title}` : ' · все пройдены');
   const pz = totalSolved();
   const due = dueIds().length;
   $('#quick-sub').textContent = rating.n ? `Сразу к задаче · рейтинг ${ratingText()}${R.isProvisional(rating) ? ' (примерный)' : ''}` : 'Сразу к задаче твоего уровня';
@@ -269,14 +270,14 @@ function renderLessons() {
       <summary class="section-head">
         <span class="section-name">${s.title}</span>
         <span class="section-count">${sd}/${s.lessons.length}</span>
-        <span class="sec-chev" aria-hidden="true">›</span>
+        <span class="sec-chev" aria-hidden="true">${icon('chev')}</span>
       </summary>
       <div class="lesson-list">
         ${s.lessons.map((l) => `
           <a class="lesson-item ${progress[l.id] ? 'is-done' : ''}" href="#/lesson/${l.id}">
-            <span class="lesson-icon">${l.icon}${l.icon.length === 1 ? VS15 : ''}</span>
+            <span class="lesson-icon">${glyphIcon(l.icon)}</span>
             <span><div class="t">${l.title}</div><div class="s">${l.steps.length} ${plural(l.steps.length, 'шаг', 'шага', 'шагов')}</div></span>
-            <span class="done">✓</span>
+            <span class="done">${icon('check')}</span>
           </a>`).join('')}
       </div>
     </details>`;
@@ -427,7 +428,7 @@ function onLessonMove(m) {
       break;
     }
     case 'mate':
-      if (C.status(after) === 'mate') { applyLesson(m); feedback(''); solved(); feedback('Мат! 🎉', 'ok'); }
+      if (C.status(after) === 'mate') { applyLesson(m); feedback(''); solved(); feedback('Мат!', 'ok'); }
       else wrong(C.inCheck(after) ? 'Это шах, но не мат: король может спастись.' : 'Это не мат. Попробуй ещё!');
       break;
     case 'test':
@@ -467,7 +468,7 @@ $('#btn-next').onclick = () => {
   saveProgress();
   const idx = ALL_LESSONS.indexOf(L.lesson);
   const next = ALL_LESSONS[idx + 1];
-  ask(`Урок «${L.lesson.title}» пройден! 🏆`, [
+  ask(`Урок «${L.lesson.title}» пройден`, [
     { label: 'К урокам', value: 'lessons', cls: 'txt' },
     next ? { label: 'Следующий', value: 'next', cls: 'txt primary' } : { label: 'Сыграть', value: 'play', cls: 'txt primary' },
   ]).then((v) => {
@@ -666,7 +667,7 @@ function coachSheet(st, m, warn) {
     let done = false;
     const finish = (v) => { if (done) return; done = true; sheetOnClose = null; closeSheet(); resolve(v); };
     openSheet(`
-      <div class="coach-head"><span class="coach-ico">🦉</span><b>Тренер: осторожно!</b></div>
+      <div class="coach-head"><span class="coach-ico">${icon('eye')}</span><b>Тренер: осторожно!</b></div>
       <p class="coach-text">${warn.text}${warn.rep ? ' Угроза отмечена на доске красным.' : ''}</p>
       <div class="sheet-row">
         <button class="btn ghost" data-act="go">Всё равно ${san(st, m)}</button>
@@ -727,8 +728,8 @@ function computerMove() {
 
 // ---------- Итог партии ----------
 const RESULT = {
-  win: { icon: '🏆', title: 'Победа!' },
-  loss: { icon: '💪', title: 'Поражение' },
+  win: { icon: icon('trophy'), title: 'Победа!' },
+  loss: { icon: icon('flag'), title: 'Поражение' },
   draw: { icon: '½', title: 'Ничья' },
 };
 function statLine(level) {
@@ -969,7 +970,7 @@ function renderReviewCard() {
   } else sub = 'Задачи, решённые с ошибкой, вернутся сюда, чтобы ты их закрепил';
   $('#review-card').innerHTML = `
     <${href ? 'a' : 'div'} class="lesson-item review-item ${href ? '' : 'is-idle'}" ${href}>
-      <span class="lesson-icon">🔁</span>
+      <span class="lesson-icon">${icon('repeat')}</span>
       <span><div class="t">Работа над ошибками</div><div class="s">${sub}</div></span>
       ${count}
     </${href ? 'a' : 'div'}>`;
@@ -1027,7 +1028,7 @@ function renderRandomCard() {
     :'Сложность растёт вместе с тобой';
   $('#random-card').innerHTML = `
     <a class="lesson-item random-item" href="#/puzzle/random">
-      <span class="lesson-icon">🎲</span>
+      <span class="lesson-icon">${icon('bolt')}</span>
       <span><div class="t">Случайные задачи</div><div class="s">${sub}</div></span>
       <span class="pz-count">${rating.n ? `★ ${ratingText()}` : 'Начать'}</span>
     </a>`;
@@ -1045,7 +1046,7 @@ function renderPuzzleList() {
     const sub = s.study ? `${n} ${plural(n, 'этюд', 'этюда', 'этюдов')}` : `${n} ${plural(n, 'задача', 'задачи', 'задач')} · рейтинг ${r[0]}–${r[1]}`;
     return `
       <a class="lesson-item ${d === n ? 'is-done' : ''}" href="#/puzzle/${s.id}">
-        <span class="lesson-icon">${s.icon}${s.icon.length === 1 ? VS15 : ''}</span>
+        <span class="lesson-icon">${glyphIcon(s.icon)}</span>
         <span><div class="t">${s.title}</div><div class="s">${sub}</div></span>
         <span class="pz-count">${d}/${n}</span>
       </a>`;
@@ -1170,7 +1171,7 @@ function pzSolved() {
   recordReview(Z.p.id, Z.clean);
   const d = rateRandom(true);
   const mate = C.status(Z.st) === 'mate';
-  pzFeedback((mate ? 'Мат! 🎉' : Z.clean ? 'Решено! 🎉' : 'Решено!') + (d === null ? '' : ` Рейтинг ${signed(d)}`), 'ok');
+  pzFeedback((mate ? 'Мат!' : 'Решено!') + (d === null ? '' : ` Рейтинг ${signed(d)}`), 'ok');
   if (Z.set.random) $('#puzzle-step').textContent = `★ ${ratingText()}`;
   pzMeta();
   pzButtons();
