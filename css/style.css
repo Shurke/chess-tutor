@@ -648,3 +648,17 @@ kbd { font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(6px); } }
 @media (min-width: 960px) { #toasts { left: 236px; bottom: 28px; } }
+
+/* ================= Решено ================= */
+.board.win::before { content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none; border-radius: inherit;
+  box-shadow: inset 0 0 0 4px rgba(63, 178, 113, .95), inset 0 0 36px rgba(63, 178, 113, .45); animation: win-flash .9s ease-out both; }
+@keyframes win-flash { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
+.win-badge { position: absolute; z-index: 5; width: 12.5%; height: 12.5%; display: grid; place-items: center; pointer-events: none; }
+.win-badge .ico { width: 46%; height: 46%; padding: 6%; box-sizing: content-box; border-radius: 50%; color: #fff; stroke-width: 3;
+  background: linear-gradient(#45b679, var(--accent)); box-shadow: 0 0 0 2px #fff, 0 4px 10px rgba(0, 0, 0, .3);
+  animation: badge-pop 1.6s var(--spring) both; }
+@keyframes badge-pop { 0% { transform: scale(.3) translate(30%, -30%); opacity: 0; } 14% { transform: scale(1.08) translate(30%, -30%); opacity: 1; }
+  24% { transform: scale(1) translate(30%, -30%); } 82% { opacity: 1; } 100% { transform: scale(1) translate(30%, -30%); opacity: 0; } }
+.feedback.ok { animation: fb-in .24s var(--spring) both; }
+.feedback.bad { animation: fb-in .2s var(--ease) both; }
+@keyframes fb-in { from { opacity: 0; transform: translateY(4px) scale(.98); } }

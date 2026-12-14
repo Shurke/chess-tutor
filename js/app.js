@@ -137,6 +137,25 @@ class Board {
     if (ms) setTimeout(() => { delete this.marks[C.sq(name)]; this.render(); }, ms);
   }
 
+  // Отметка «решено»: мягкая зелёная вспышка рамки и галочка на поле последнего хода
+  celebrate() {
+    this.el.classList.remove('win');
+    void this.el.offsetWidth;
+    this.el.classList.add('win');
+    this.badge?.remove();
+    const to = this.last?.to;
+    if (to == null) return;
+    const k = this.flip ? 63 - to : to;
+    const b = document.createElement('span');
+    b.className = 'win-badge';
+    b.style.left = `${(k & 7) * 12.5}%`;
+    b.style.top = `${(k >> 3) * 12.5}%`;
+    b.innerHTML = icon('check');
+    this.el.append(b);
+    this.badge = b;
+    setTimeout(() => { if (this.badge === b) { b.remove(); this.badge = null; } }, 1600);
+  }
+
   shake() {
     this.el.classList.remove('shake');
     void this.el.offsetWidth;
@@ -473,6 +492,7 @@ const chime = () => setTimeout(() => S.play('success'), 140);
 function solved() {
   L.solved = true;
   chime();
+  requestAnimationFrame(() => lessonBoard.celebrate());
   feedback(PRAISE[Math.floor(Math.random() * PRAISE.length)], 'ok');
   $('#btn-next').hidden = false;
   $('#btn-hint').hidden = true;
@@ -1428,6 +1448,7 @@ function pzReply() {
 function pzSolved() {
   Z.solved = true;
   chime();
+  requestAnimationFrame(() => pzBoard.celebrate());
   Z.busy = false;
   const prev = solvedPz[Z.p.id];
   solvedPz[Z.p.id] = prev === 1 || Z.clean ? 1 : 2;
