@@ -71,6 +71,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .screen[hidden] { display: none; }
 /* Появление экрана: короткое (140 мс), только opacity/transform — композитится на GPU и не задерживает ввод */
 .screen:not([hidden]) { animation: screen-in .14s var(--ease) both; }
+.boot .screen:not([hidden]) { animation: none; } /* первый экран — сразу, без анимации: быстрее первая отрисовка */
 @keyframes screen-in { from { opacity: 0; transform: translateY(6px); } }
 body.back-nav .screen:not([hidden]) { animation-name: screen-back; }
 @keyframes screen-back { from { opacity: 0; transform: translateY(-4px); } }

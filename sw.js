@@ -1,7 +1,9 @@
-// Офлайн-режим: сначала сеть (чтобы получать обновления), при отсутствии сети — кэш.
-const VERSION = 'chess-tutor-v13';
+// Офлайн и мгновенный запуск: отвечаем из кэша сразу, а свежую версию тихо докачиваем в фоне
+// (stale-while-revalidate). Обновление видно со следующего открытия; после изменения файлов меняйте VERSION.
+const VERSION = 'chess-tutor-v14';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/chess.js', 'js/lessons.js', 'js/puzzles.js', 'js/rating.js',
+  'js/icons.js', 'js/palette.js', 'js/sound.js', 'js/engine.js', 'js/engine-worker.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
@@ -19,13 +21,12 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        const copy = res.clone();
-        caches.open(VERSION).then((c) => c.put(e.request, copy));
-        return res;
-      })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }))
-  );
+  e.respondWith(caches.open(VERSION).then(async (cache) => {
+    const hit = await cache.match(e.request, { ignoreSearch: true });
+    const net = fetch(e.request)
+      .then((res) => { if (res.ok) cache.put(e.request, res.clone()); return res; })
+      .catch(() => hit);
+    if (hit) { e.waitUntil(net); return hit; }
+    return net;
+  }));
 });

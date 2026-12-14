@@ -5,6 +5,7 @@ import * as R from './rating.js';
 import { icon, glyphIcon } from './icons.js';
 import { createPalette } from './palette.js';
 import * as S from './sound.js';
+import * as E from './engine.js';
 
 const $ = (s) => document.querySelector(s);
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -814,9 +815,9 @@ let coachOn = localStorage.getItem(CKEY) !== '0';
 const setCoach = (on) => { coachOn = on; localStorage.setItem(CKEY, on ? '1' : '0'); };
 const PIECE_ACC = { P: 'пешку', N: 'коня', B: 'слона', R: 'ладью', Q: 'ферзя' };
 
-function coachWarning(st, m) {
+async function coachWarning(st, m) {
   if (!coachOn) return null;
-  const r = C.blunder(st, m);
+  const r = await E.blunder(st, m);
   if (!r) return null;
   const rep = r.reply;
   if (r.mate) return { text: 'После этого хода соперник поставит тебе мат!', rep };
@@ -850,7 +851,11 @@ function coachSheet(st, m, warn) {
 
 async function onPlayMove(m, animate) {
   const st = G.states.at(-1);
-  const warn = coachWarning(st, m);
+  if (G.checking) return;
+  G.checking = true;
+  const warn = await coachWarning(st, m);
+  G.checking = false;
+  if (G.states.at(-1) !== st) return; // пока проверяли, партию изменили
   if (warn) {
     haptic();
     const go = await coachSheet(st, m, warn);
@@ -881,9 +886,10 @@ function computerMove() {
   const st = G.states.at(-1);
   clearTimeout(compTimer);
   const t0 = Date.now();
-  compTimer = setTimeout(() => {
+  compTimer = setTimeout(async () => {
     const { depth, noise } = LEVELS[G.level];
-    const m = C.bestMove(st, depth, noise);
+    const m = await E.bestMove(st, depth, noise); // считается в фоновом потоке
+    if (G.states.at(-1) !== st) return;
     // ход компьютера не мгновенный, чтобы глаз успевал за ним
     compTimer = setTimeout(() => {
       if (G.states.at(-1) !== st) return; // партию успели изменить (ход назад, новая партия)
@@ -891,7 +897,7 @@ function computerMove() {
       if (m) { pushMove(m); haptic(); afterMove(true); }
       else drawGame();
     }, Math.max(0, 450 - (Date.now() - t0)));
-  }, 60);
+  }, 16);
 }
 
 // ---------- Итог партии ----------
@@ -1081,12 +1087,12 @@ $('#play-hint').onclick = () => {
   const st = G.states.at(-1);
   if (G.hint) return;
   $('#play-hint').disabled = true;
-  setTimeout(() => {
+  E.bestMove(st, 2, 0).then((m) => {
     if (G.states.at(-1) !== st) return;
-    G.hint = C.bestMove(st, 2, 0);
+    G.hint = m;
     haptic();
     drawGame();
-  }, 30);
+  });
 };
 $('#btn-end').onclick = async () => {
   if (isOver(gameStatus())) { location.hash = '#/play/new'; return; }
@@ -1172,6 +1178,7 @@ $('#coach-setup').onchange = (e) => setCoach(e.target.checked);
 $('#btn-start').onclick = () => { haptic(); startGame(); };
 
 function openPlay() {
+  E.warm();
   if (!G.states.length) loadGame();
   drawGame();
   maybeComputer();
@@ -1190,7 +1197,7 @@ function puzzleAt(set, k) {
   const [id, fen, moves, rating] = p;
   return { id, fen, moves: moves.split(' '), rating, pre: true };
 }
-const pzId = (set, k) => puzzleAt(set, k).id;
+const pzId = (set, k) => { const p = set.puzzles[k]; return Array.isArray(p) ? p[0] : p.id; }; // без разбора строки ходов
 const setDone = (set) => set.puzzles.filter((_, k) => solvedPz[pzId(set, k)]).length;
 const TOTAL_PZ = PUZZLE_SETS.reduce((n, s) => n + s.puzzles.length, 0);
 const totalSolved = () => PUZZLE_SETS.reduce((n, s) => n + setDone(s), 0);
@@ -1608,6 +1615,7 @@ const wide = matchMedia('(min-width: 960px)');
 wide.addEventListener('change', renderSide);
 window.addEventListener('hashchange', route);
 route();
+requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('boot')));
 
 // ---------------- Офлайн ----------------
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
