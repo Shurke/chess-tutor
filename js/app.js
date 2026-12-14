@@ -3,6 +3,7 @@ import { SECTIONS, ALL_LESSONS } from './lessons.js';
 import { PUZZLE_SETS, EXTRA_PUZZLES } from './puzzles.js';
 import * as R from './rating.js';
 import { icon, glyphIcon } from './icons.js';
+import { createPalette } from './palette.js';
 
 const $ = (s) => document.querySelector(s);
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -855,6 +856,12 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') dism
 // Клавиатура для диалогов: Esc/Enter в модальном окне, Esc закрывает лист
 document.addEventListener('keydown', (e) => {
   if (!$('#modal').hidden) { if (modalKey?.(e)) e.preventDefault(); return; }
+  const typing = e.target.closest?.('input, textarea, [contenteditable]');
+  if (((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing)) {
+    e.preventDefault();
+    palette.open();
+    return;
+  }
   if (!$('#sheet').hidden && e.key === 'Escape') { e.preventDefault(); dismissSheet(); }
 });
 
@@ -1312,6 +1319,34 @@ $('#pz-next').onclick = () => {
   if (Z.k < n - 1) location.hash = `#/puzzle/${Z.set.id}/${Z.k + 2}`;
   else location.hash = '#/puzzles';
 };
+
+// ---------------- Командная палитра ----------------
+const go = (h) => () => { location.hash = h; };
+const palette = createPalette({
+  items() {
+    const out = [];
+    const A = (title, ic, h, hint = '', keywords = '') => out.push({ group: 'Действия', title, icon: icon(ic), run: go(h), hint, keywords });
+    if (!G.states.length) loadGame();
+    if (G.states.length > 1 && gameActive()) A('Продолжить партию', 'play', '#/play', `ход ${Math.floor(G.moves.length / 2) + 1}`, 'игра компьютер');
+    A('Новая партия', 'plus', '#/play/new', '', 'игра компьютер сыграть');
+    A('Случайная задача', 'bolt', '#/puzzle/random', rating.n ? `рейтинг ${rating.r}` : '', 'решать');
+    const due = dueIds().length;
+    if (due) A('Работа над ошибками', 'repeat', '#/puzzle/review', `${due}`, 'повторение');
+    A('Главная', 'home', '#/');
+    A('Все уроки', 'book', '#/lessons');
+    A('Задачи и этюды', 'puzzle', '#/puzzles');
+    for (const s of SECTIONS) for (const l of s.lessons) {
+      out.push({ group: 'Уроки', title: l.title, icon: glyphIcon(l.icon), hint: progress[l.id] ? 'пройден' : s.title, keywords: s.title, run: go(`#/lesson/${l.id}`) });
+    }
+    for (const s of PUZZLE_SETS) {
+      out.push({ group: 'Задачи', title: s.title, icon: glyphIcon(s.icon), hint: `${setDone(s)}/${s.puzzles.length}`, run: go(`#/puzzle/${s.id}`) });
+    }
+    return out;
+  },
+});
+$('#side-search').onclick = () => palette.open();
+$('#home-search').onclick = () => palette.open();
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelectorAll('.kbd-mod').forEach((k) => { k.textContent = 'Ctrl K'; });
 
 // ---------------- Навигация ----------------
 // Глубина экрана: при возврате «наверх» анимация идёт в обратную сторону

@@ -538,3 +538,40 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
   .grab { display: none; }
   .sheet-back[data-kind="coach"] { align-items: flex-end; padding-bottom: 24px; }
 }
+
+/* ================= Командная палитра ================= */
+.top { display: flex; align-items: flex-start; justify-content: space-between; }
+.top-search { font-size: 21px; margin-top: 6px; }
+kbd { font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--muted); padding: 3px 6px; border-radius: 6px;
+  background: var(--card); box-shadow: inset 0 -1px 0 var(--hair-2), 0 0 0 1px var(--hair); white-space: nowrap; }
+#palette { position: fixed; inset: 0; z-index: 70; background: rgba(12, 16, 14, .32); display: flex; justify-content: center; align-items: flex-start;
+  padding: max(12px, env(safe-area-inset-top)) 12px 12px; animation: fade-in .1s ease-out both; }
+#palette[hidden] { display: none; }
+#palette.closing { animation: fade-out .1s ease-in both; pointer-events: none; }
+.pal-box { width: min(620px, 100%); max-height: min(520px, 72dvh); display: flex; flex-direction: column; overflow: hidden;
+  background: var(--card); border-radius: 16px; box-shadow: var(--hi), var(--e3); animation: pop-in .14s var(--ease) both; margin-top: 0; }
+@media (min-width: 700px) { #palette { padding-top: 14vh; } }
+.pal-search { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 54px; border-bottom: 1px solid var(--hair); flex: none; }
+.pal-search .ico { font-size: 19px; color: var(--muted); }
+.pal-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font: inherit; font-size: 17px; color: var(--ink); -webkit-user-select: text; user-select: text; }
+.pal-search input::placeholder { color: var(--muted); opacity: .8; }
+.pal-list { overflow-y: auto; padding: 6px; overscroll-behavior: contain; }
+.pal-group { font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 10px 4px; }
+.pal-item { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; text-align: left; padding: 0 10px; height: 42px; border-radius: 9px; font-size: 15px; color: var(--ink); }
+.pal-item[hidden], .pal-group[hidden] { display: none; }
+.pal-item.on { background: var(--accent-soft); }
+.pal-item.on .pal-ico { color: var(--accent); }
+.pal-ico { width: 22px; display: grid; place-items: center; font-size: 18px; color: var(--muted); flex: none; }
+.pal-ico .glyph { font-size: 20px; }
+.pal-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pal-hint { font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pal-empty { margin: 0; padding: 28px; text-align: center; color: var(--muted); }
+@media (min-width: 960px) {
+  .top-search { display: none; }
+  .side-search { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; margin: 0 0 10px; border: 0; border-radius: 9px;
+    background: var(--card); color: var(--muted); font-size: 14px; box-shadow: var(--hi), var(--e1); text-align: left; }
+  .side-search .ico { font-size: 16px; }
+  .side-search kbd { margin-left: auto; }
+  .side-search:hover { color: var(--ink); }
+}
+@media (pointer: coarse) { .pal-search kbd { display: none; } }
