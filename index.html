@@ -24,6 +24,9 @@
     <a class="side-link" data-nav="random" href="#/puzzle/random"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Решать задачи</span><em id="side-rating" class="tnum"></em></a>
     <a class="side-link" data-nav="puzzles" href="#/puzzles"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v2.5a1.5 1.5 0 0 0 3 0V3h4v7h-2.5a1.5 1.5 0 0 0 0 3H21v8h-7v-2.5a1.5 1.5 0 0 0-3 0V21H3v-8h2.5a1.5 1.5 0 0 0 0-3H3V3h7"/></svg><span>Задачи и этюды</span><em id="side-due" class="tnum"></em></a>
     <a class="side-link" data-nav="play" href="#/play"><span class="glyph">♞︎</span><span>Партия</span><em id="side-play"></em></a>
+    <div class="side-foot">
+      <button class="side-link" id="side-keys" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>Горячие клавиши</span><kbd>?</kbd></button>
+    </div>
   </nav>
   <main id="main">
   <!-- Главный экран -->
@@ -84,9 +87,9 @@
     <div class="board-wrap"><div id="lesson-board" class="board"></div></div>
     <p id="lesson-feedback" class="feedback"></p>
     <div class="actions">
-      <button id="btn-hint" class="btn ghost">Подсказка</button>
-      <button id="btn-retry" class="btn ghost">Заново</button>
-      <button id="btn-next" class="btn primary" hidden>Дальше</button>
+      <button id="btn-hint" aria-keyshortcuts="H" class="btn ghost">Подсказка</button>
+      <button id="btn-retry" aria-keyshortcuts="R" class="btn ghost">Заново</button>
+      <button id="btn-next" aria-keyshortcuts="Enter" class="btn primary" hidden>Дальше</button>
     </div>
   </section>
 
@@ -119,9 +122,9 @@
     <div class="board-wrap"><div id="puzzle-board" class="board"></div></div>
     <p id="puzzle-feedback" class="feedback"></p>
     <div class="actions">
-      <button id="pz-hint" class="btn ghost">Подсказка</button>
-      <button id="pz-retry" class="btn ghost">Заново</button>
-      <button id="pz-next" class="btn primary">Дальше</button>
+      <button id="pz-hint" aria-keyshortcuts="H" class="btn ghost">Подсказка</button>
+      <button id="pz-retry" aria-keyshortcuts="R" class="btn ghost">Заново</button>
+      <button id="pz-next" aria-keyshortcuts="N" class="btn primary">Дальше</button>
     </div>
     <p id="puzzle-meta" class="credit"></p>
   </section>
@@ -176,8 +179,8 @@
       <div id="move-list" class="move-strip"></div>
     </div>
     <nav class="toolbar">
-      <button id="btn-undo" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span>Ход назад</span></button>
-      <button id="play-hint" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg><span>Подсказка</span></button>
+      <button id="btn-undo" aria-keyshortcuts="U" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span>Ход назад</span></button>
+      <button id="play-hint" aria-keyshortcuts="H" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg><span>Подсказка</span></button>
       <button id="btn-end" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg><span>Сдаться</span></button>
     </nav>
   </section>

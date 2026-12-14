@@ -862,8 +862,53 @@ document.addEventListener('keydown', (e) => {
     palette.open();
     return;
   }
-  if (!$('#sheet').hidden && e.key === 'Escape') { e.preventDefault(); dismissSheet(); }
+  if (!$('#sheet').hidden) { if (e.key === 'Escape') { e.preventDefault(); dismissSheet(); } return; }
+  if (typing || e.altKey) return;
+  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ' && !$('#play').hidden) { e.preventDefault(); clickIf('#btn-undo'); return; }
+  if (e.metaKey || e.ctrlKey) return;
+  const key = SHORTCUTS[screenId()]?.[e.code] || SHORTCUTS[screenId()]?.[e.key] || SHORTCUTS.all[e.key];
+  if (key && key() !== false) e.preventDefault();
 });
+
+// ---------- Горячие клавиши ----------
+// Коды клавиш (KeyH), а не символы: работают и в русской раскладке.
+const screenId = () => document.querySelector('.screen:not([hidden])')?.id;
+const clickIf = (sel) => { const b = $(sel); if (!b || b.hidden || b.disabled) return false; b.click(); return true; };
+const PARENT = { lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', lesson: '#/lessons', puzzle: '#/puzzles' };
+const SHORTCUTS = {
+  all: {
+    '?': () => showKeys(),
+    Escape: () => { const h = PARENT[screenId()]; if (!h) return false; location.hash = screenId() === 'setup' ? $('#setup-back').getAttribute('href') : h; },
+  },
+  lesson: { KeyH: () => clickIf('#btn-hint'), KeyR: () => clickIf('#btn-retry'), Enter: () => clickIf('#btn-next'), ArrowRight: () => clickIf('#btn-next') },
+  puzzle: { KeyH: () => clickIf('#pz-hint'), KeyR: () => clickIf('#pz-retry'), KeyN: () => clickIf('#pz-next'), Enter: () => Z.solved && clickIf('#pz-next') },
+  play: { KeyU: () => clickIf('#btn-undo'), Backspace: () => clickIf('#btn-undo'), KeyH: () => clickIf('#play-hint'), KeyN: () => { location.hash = '#/play/new'; }, Comma: () => clickIf('#btn-settings') },
+  setup: {
+    Digit1: () => pickLevel(0), Digit2: () => pickLevel(1), Digit3: () => pickLevel(2),
+    KeyW: () => pickColor('w'), KeyB: () => pickColor('b'), KeyR: () => pickColor('r'), Enter: () => clickIf('#btn-start'),
+  },
+  home: { KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; } },
+};
+function pickLevel(k) { settings.level = k; saveSettings(); renderSetup(); }
+function pickColor(c) { settings.color = c; saveSettings(); renderSetup(); }
+
+const KEYS = [
+  ['Везде', [['⌘K / Ctrl K', 'Поиск и быстрый переход'], ['/', 'Поиск'], ['Esc', 'Назад или закрыть окно'], ['?', 'Эта справка']]],
+  ['Главная', [['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия']]],
+  ['Урок и задача', [['H', 'Подсказка'], ['R', 'Заново'], ['Enter', 'Дальше'], ['N', 'Следующая задача / пропустить']]],
+  ['Партия', [['U / Backspace / ⌘Z', 'Ход назад'], ['H', 'Подсказка'], ['← →', 'Просмотр ходов'], [',', 'Настройки'], ['N', 'Новая партия']]],
+  ['Новая партия', [['W / B / R', 'Белые / чёрные / случайно'], ['1 2 3', 'Уровень соперника'], ['Enter', 'Начать']]],
+];
+function showKeys() {
+  openSheet(`
+    <h3 class="sheet-title">Горячие клавиши</h3>
+    <div class="keys">${KEYS.map(([g, rows]) => `
+      <h4 class="setup-h">${g}</h4>
+      ${rows.map(([k, t]) => `<div class="key-row"><span>${t}</span><span>${k.split(' / ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</span></div>`).join('')}`).join('')}
+    </div>
+    <button class="btn primary big" data-act="done">Понятно</button>`, { done: closeSheet }, 'keys');
+}
+$('#side-keys').onclick = showKeys;
 
 // ---------- Кнопки партии ----------
 $('#btn-undo').onclick = () => {
