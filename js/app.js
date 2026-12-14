@@ -4,6 +4,7 @@ import { PUZZLE_SETS, EXTRA_PUZZLES } from './puzzles.js';
 import * as R from './rating.js';
 import { icon, glyphIcon } from './icons.js';
 import { createPalette } from './palette.js';
+import * as S from './sound.js';
 
 const $ = (s) => document.querySelector(s);
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -93,8 +94,11 @@ class Board {
   }
 
   set(st, extra = {}) {
+    const last = extra.last ?? null;
+    // звук — только когда на доске появился новый ход (не при каждой перерисовке)
+    if (last && last !== this.last && this.st && !this.opts.silent) S.play(last.captured ? 'capture' : st && C.inCheck(st) ? 'check' : 'move');
     this.st = st;
-    this.last = extra.last ?? null;
+    this.last = last;
     this.stars = extra.stars ?? new Set();
     this.marks = extra.marks ?? {};
     this.interactive = extra.interactive ?? true;
@@ -287,7 +291,7 @@ function renderHome() {
 // Главная: «Продолжить» — самое полезное следующее действие с миниатюрой позиции
 let heroBoard = null;
 function renderHero(live, nextL, due) {
-  heroBoard ??= new Board($('#hero-board'), { coords: false });
+  heroBoard ??= new Board($('#hero-board'), { coords: false, silent: true });
   let h, kicker, title, sub, go, st, last = null, flip = false;
   if (live && G.moves.length) {
     h = '#/play'; kicker = 'Партия идёт'; title = 'Продолжить партию'; go = 'Играть';
@@ -435,8 +439,10 @@ function feedback(text, kind = '') {
 }
 
 const PRAISE = ['Отлично!', 'Верно!', 'Здорово!', 'Молодец!', 'Точно!'];
+const chime = () => setTimeout(() => S.play('success'), 140);
 function solved() {
   L.solved = true;
+  chime();
   feedback(PRAISE[Math.floor(Math.random() * PRAISE.length)], 'ok');
   $('#btn-next').hidden = false;
   $('#btn-hint').hidden = true;
@@ -446,6 +452,7 @@ function solved() {
 
 function wrong(msg = 'Не совсем. Попробуй ещё раз!') {
   feedback(msg, 'bad');
+  S.play('error');
   lessonBoard.shake();
   drawLesson();
 }
@@ -860,6 +867,7 @@ function finishGame() {
   }
   haptic();
   renderSide();
+  setTimeout(() => S.play(res === 'win' ? 'end' : 'error'), s === 'resign' ? 0 : 500);
   const why = s === 'mate' ? (res === 'win' ? 'Ты поставил мат. Отличная партия!' : 'Компьютер поставил мат. Посмотри, где была ошибка, — можно вернуть ходы назад.')
     : s === 'resign' ? 'Ты сдал партию.' : DRAW_MSG[s];
   setTimeout(() => openSheet(`
@@ -949,7 +957,7 @@ document.addEventListener('keydown', (e) => {
   if (typing || e.altKey) return;
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ' && !$('#play').hidden) { e.preventDefault(); clickIf('#btn-undo'); return; }
   if (e.metaKey || e.ctrlKey) return;
-  const key = SHORTCUTS[screenId()]?.[e.code] || SHORTCUTS[screenId()]?.[e.key] || SHORTCUTS.all[e.key];
+  const key = SHORTCUTS[screenId()]?.[e.code] || SHORTCUTS[screenId()]?.[e.key] || SHORTCUTS.all[e.code] || SHORTCUTS.all[e.key];
   if (key && key() !== false) e.preventDefault();
 });
 
@@ -961,6 +969,7 @@ const PARENT = { lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', lesson: 
 const SHORTCUTS = {
   all: {
     '?': () => showKeys(),
+    KeyM: () => toggleSound(),
     Escape: () => { const h = PARENT[screenId()]; if (!h) return false; location.hash = screenId() === 'setup' ? $('#setup-back').getAttribute('href') : h; },
   },
   lesson: { KeyH: () => clickIf('#btn-hint'), KeyR: () => clickIf('#btn-retry'), Enter: () => clickIf('#btn-next'), ArrowRight: () => clickIf('#btn-next') },
@@ -978,7 +987,7 @@ function pickLevel(k) { settings.level = k; saveSettings(); renderSetup(); }
 function pickColor(c) { settings.color = c; saveSettings(); renderSetup(); }
 
 const KEYS = [
-  ['Везде', [['⌘K / Ctrl K', 'Поиск и быстрый переход'], ['/', 'Поиск'], ['Esc', 'Назад или закрыть окно'], ['?', 'Эта справка']]],
+  ['Везде', [['⌘K / Ctrl K', 'Поиск и быстрый переход'], ['/', 'Поиск'], ['Esc', 'Назад или закрыть окно'], ['?', 'Эта справка'], ['M', 'Звуки вкл/выкл']]],
   ['Главная', [['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия']]],
   ['Урок и задача', [['H', 'Подсказка'], ['R', 'Заново'], ['Enter', 'Дальше'], ['N', 'Следующая задача / пропустить']]],
   ['Партия', [['U / Backspace / ⌘Z', 'Ход назад'], ['H', 'Подсказка'], ['← →', 'Просмотр ходов'], [',', 'Настройки'], ['N', 'Новая партия']]],
@@ -994,6 +1003,13 @@ function showKeys() {
     <button class="btn primary big" data-act="done">Понятно</button>`, { done: closeSheet }, 'keys');
 }
 $('#side-keys').onclick = showKeys;
+function toggleSound() { S.setSound(!S.soundOn()); renderSoundBtn(); }
+function renderSoundBtn() {
+  const on = S.soundOn();
+  $('#side-sound').innerHTML = `${icon(on ? 'sound' : 'mute')}<span>${on ? 'Звуки включены' : 'Звуки выключены'}</span><kbd>M</kbd>`;
+}
+$('#side-sound').onclick = toggleSound;
+renderSoundBtn();
 
 // ---------- Кнопки партии ----------
 $('#btn-undo').onclick = () => {
@@ -1047,6 +1063,10 @@ $('#btn-settings').onclick = () => {
       <span><b>Тренер</b><small>Предупредит, если отдаёшь фигуру даром</small></span>
       <input type="checkbox" class="switch" id="coach-sheet" ${coachOn ? 'checked' : ''}>
     </label>
+    <label class="toggle-row sound-row">
+      <span><b>Звуки</b><small>Ходы, взятия, шах и решённые задачи</small></span>
+      <input type="checkbox" class="switch" id="sound-sheet" ${S.soundOn() ? 'checked' : ''}>
+    </label>
     <button class="btn primary big" data-act="done">Готово</button>
     <button class="link-btn" data-act="new">Начать новую партию</button>`, {
     level: (b) => {
@@ -1058,6 +1078,7 @@ $('#btn-settings').onclick = () => {
     new: () => { closeSheet(); location.hash = '#/play/new'; },
   });
   $('#coach-sheet').onchange = (e) => setCoach(e.target.checked);
+  $('#sound-sheet').onchange = (e) => { S.setSound(e.target.checked); renderSoundBtn(); };
 };
 
 function startGame() {
@@ -1370,6 +1391,7 @@ function pzReply() {
 
 function pzSolved() {
   Z.solved = true;
+  chime();
   Z.busy = false;
   const prev = solvedPz[Z.p.id];
   solvedPz[Z.p.id] = prev === 1 || Z.clean ? 1 : 2;
@@ -1394,6 +1416,7 @@ function onPuzzleMove(m) {
     Z.clean = false;
     if (Z.set.random && rating.cur === Z.p.id) { rating.stat.m++; saveRating(); }
     pzFeedback('Не тот ход. Подумай ещё!', 'bad');
+    S.play('error');
     pzBoard.shake();
     drawPuzzle();
     return;
@@ -1463,6 +1486,8 @@ const palette = createPalette({
     A('Случайная задача', 'bolt', '#/puzzle/random', rating.n ? `рейтинг ${rating.r}` : '', 'решать');
     const due = dueIds().length;
     if (due) A('Работа над ошибками', 'repeat', '#/puzzle/review', `${due}`, 'повторение');
+    out.push({ group: 'Действия', title: S.soundOn() ? 'Выключить звуки' : 'Включить звуки', icon: icon(S.soundOn() ? 'mute' : 'sound'), keywords: 'звук громкость', run: toggleSound });
+    out.push({ group: 'Действия', title: 'Горячие клавиши', icon: icon('keyboard'), hint: '?', keywords: 'клавиатура', run: showKeys });
     A('Главная', 'home', '#/');
     A('Все уроки', 'book', '#/lessons');
     A('Задачи и этюды', 'puzzle', '#/puzzles');

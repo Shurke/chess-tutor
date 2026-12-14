@@ -402,6 +402,7 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
 .sheet .seg button { height: 44px; font-size: 15px; }
 .sheet .toggle-row { background: var(--card-2); box-shadow: inset 0 0 0 1px var(--hair); }
 .sheet .toggle-row { margin: 14px 0 16px; padding: 12px 14px; }
+.sheet .toggle-row.sound-row { margin-top: -8px; }
 .sheet .link-btn { margin: 14px auto 2px; }
 .sheet-row { display: flex; gap: 10px; margin-top: 10px; }
 .result { text-align: center; padding: 6px 0 14px; }
@@ -593,7 +594,7 @@ kbd { font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif
 .key-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 2px; font-size: 14px; border-bottom: 1px solid var(--hair); }
 .key-row:last-child { border-bottom: 0; }
 .key-row kbd { font-size: 12px; }
-@media (pointer: coarse) and (max-width: 959px) { #side-keys { display: none; } }
+
 
 /* ================= Главная: «Продолжить» и статистика ================= */
 .hero { display: flex; align-items: center; gap: 16px; padding: 14px; margin: 4px 0 12px; background: var(--card); border-radius: 20px;
