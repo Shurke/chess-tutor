@@ -979,7 +979,7 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') dism
   const sheet = $('.sheet');
   let drag = null;
   sheet.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || e.target.closest('button, input, label, a, .seg')) return;
+    if (e.pointerType === 'mouse' || e.target.closest('button, input, label, a, .seg, .keys')) return;
     drag = { y: e.clientY, t: e.timeStamp, dy: 0 };
   });
   sheet.addEventListener('pointermove', (e) => {
