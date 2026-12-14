@@ -16,19 +16,40 @@ const OKEY = 'chess-tutor-open-sections';
 let openSections = JSON.parse(localStorage.getItem(OKEY) || '{}');
 
 // ---------------- Модальное окно ----------------
-function ask(title, options) {
+// Открывается в тот же кадр (анимация через @keyframes, без ожидания requestAnimationFrame).
+// Esc и клик по фону — отмена (если у диалога есть значение отмены), Enter — главная кнопка.
+let modalKey = null;
+function ask(title, options, { cancel } = {}) {
   return new Promise((resolve) => {
+    const modal = $('#modal'), box = $('#modal-options');
+    const back = document.activeElement;
     $('#modal-title').textContent = title;
-    const box = $('#modal-options');
-    box.innerHTML = '';
+    box.textContent = '';
+    const close = (v) => {
+      modalKey = null;
+      modal.onclick = null;
+      modal.classList.add('closing');
+      setTimeout(() => { modal.hidden = true; modal.classList.remove('closing'); }, 120);
+      back?.focus?.({ preventScroll: true });
+      resolve(v);
+    };
     for (const o of options) {
       const b = document.createElement('button');
       b.innerHTML = o.label;
       if (o.cls) b.className = o.cls;
-      b.onclick = () => { $('#modal').hidden = true; resolve(o.value); };
+      b.onclick = () => close(o.value);
       box.append(b);
     }
-    $('#modal').hidden = false;
+    modal.onclick = (e) => { if (e.target === modal && cancel !== undefined) close(cancel); };
+    modalKey = (e) => {
+      if (e.key === 'Escape' && cancel !== undefined) close(cancel);
+      else if (e.key === 'Enter' && !e.target.closest?.('#modal-options')) (box.querySelector('.primary') || box.firstChild)?.click();
+      else return false;
+      return true;
+    };
+    modal.classList.remove('closing');
+    modal.hidden = false;
+    (box.querySelector('.primary') || box.firstChild)?.focus({ preventScroll: true });
   });
 }
 
@@ -301,7 +322,7 @@ $('#reset-progress').onclick = async () => {
   const ok = await ask('Сбросить весь прогресс?', [
     { label: 'Отмена', value: false, cls: 'txt' },
     { label: 'Сбросить', value: true, cls: 'txt primary' },
-  ]);
+  ], { cancel: false });
   if (ok) { progress = {}; saveProgress(); openSections = {}; localStorage.removeItem(OKEY); renderLessons(); }
 };
 
@@ -472,7 +493,7 @@ $('#btn-next').onclick = () => {
   ask(`Урок «${L.lesson.title}» пройден`, [
     { label: 'К урокам', value: 'lessons', cls: 'txt' },
     next ? { label: 'Следующий', value: 'next', cls: 'txt primary' } : { label: 'Сыграть', value: 'play', cls: 'txt primary' },
-  ]).then((v) => {
+  ], { cancel: 'lessons' }).then((v) => {
     location.hash = v === 'next' ? `#/lesson/${next.id}` : v === 'play' ? '#/play' : '#/lessons';
   });
 };
@@ -771,26 +792,65 @@ function finishGame() {
 }
 
 // ---------- Нижний лист ----------
+// Появляется сразу (keyframes), закрывается за 140 мс; Esc, клик по фону и свайп вниз закрывают.
 let sheetOnClose = null;
+let sheetTimer = 0;
 function openSheet(html, actions = {}, kind = '') {
-  $('#sheet').dataset.kind = kind;
+  const back = $('#sheet');
+  clearTimeout(sheetTimer);
+  back.dataset.kind = kind;
   $('#sheet-body').innerHTML = html;
   $('#sheet-body').onclick = (e) => {
     const b = e.target.closest('[data-act]');
     if (b && actions[b.dataset.act]) actions[b.dataset.act](b);
   };
-  const back = $('#sheet');
+  back.classList.remove('closing');
   back.hidden = false;
-  requestAnimationFrame(() => back.classList.add('open'));
+  back.classList.add('open');
+  $('#sheet-body').querySelector('.btn.primary')?.focus({ preventScroll: true });
 }
 function closeSheet() {
   const back = $('#sheet');
+  if (back.hidden) return;
   back.classList.remove('open');
-  setTimeout(() => { back.hidden = true; }, 220);
+  back.classList.add('closing');
+  $('.sheet').style.transform = '';
+  clearTimeout(sheetTimer);
+  sheetTimer = setTimeout(() => { back.hidden = true; back.classList.remove('closing'); }, 140);
 }
-$('#sheet').addEventListener('click', (e) => {
-  if (e.target.id !== 'sheet') return;
-  if (sheetOnClose) sheetOnClose(); else closeSheet();
+const dismissSheet = () => (sheetOnClose ? sheetOnClose() : closeSheet());
+$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') dismissSheet(); });
+
+// Свайп вниз по листу (телефон): лист едет за пальцем, отпустили ниже 80 px — закрываем.
+{
+  const sheet = $('.sheet');
+  let drag = null;
+  sheet.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || e.target.closest('button, input, label, a, .seg')) return;
+    drag = { y: e.clientY, t: e.timeStamp, dy: 0 };
+  });
+  sheet.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    drag.dy = Math.max(0, e.clientY - drag.y);
+    if (drag.dy > 4) { sheet.style.transition = 'none'; sheet.style.transform = `translateY(${drag.dy}px)`; }
+  }, { passive: true });
+  const end = (e) => {
+    if (!drag) return;
+    const { dy, t } = drag;
+    drag = null;
+    sheet.style.transition = '';
+    const fast = dy / Math.max(1, e.timeStamp - t) > 0.5;
+    if (dy > 80 || (fast && dy > 20)) dismissSheet();
+    else sheet.style.transform = '';
+  };
+  sheet.addEventListener('pointerup', end);
+  sheet.addEventListener('pointercancel', end);
+}
+
+// Клавиатура для диалогов: Esc/Enter в модальном окне, Esc закрывает лист
+document.addEventListener('keydown', (e) => {
+  if (!$('#modal').hidden) { if (modalKey?.(e)) e.preventDefault(); return; }
+  if (!$('#sheet').hidden && e.key === 'Escape') { e.preventDefault(); dismissSheet(); }
 });
 
 // ---------- Кнопки партии ----------
@@ -825,7 +885,7 @@ $('#btn-end').onclick = async () => {
   const ok = await ask('Сдаться и закончить партию?', [
     { label: 'Играть дальше', value: false, cls: 'txt primary' },
     { label: 'Сдаться', value: true, cls: 'txt' },
-  ]);
+  ], { cancel: false });
   if (!ok) return;
   clearTimeout(compTimer);
   G.thinking = false;
@@ -1060,7 +1120,7 @@ $('#reset-puzzles').onclick = async () => {
   const ok = await ask('Сбросить решённые задачи и рейтинг?', [
     { label: 'Отмена', value: false, cls: 'txt' },
     { label: 'Сбросить', value: true, cls: 'txt primary' },
-  ]);
+  ], { cancel: false });
   if (ok) { solvedPz = {}; savePz(); review = {}; saveReview(); rating = freshRating(); saveRating(); renderPuzzleList(); }
 };
 
@@ -1259,7 +1319,8 @@ function route() {
   lastDepth = depth;
   const [, page, id] = h.split('/');
   for (const s of document.querySelectorAll('.screen')) s.hidden = true;
-  $('#sheet').hidden = true; $('#sheet').classList.remove('open');
+  $('#sheet').hidden = true; $('#sheet').classList.remove('open', 'closing');
+  if (!$('#modal').hidden && modalKey) modalKey({ key: 'Escape', target: document.body });
   if (page !== 'play') { clearTimeout(compTimer); G.thinking = false; }
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
   else if (page === 'lessons') { $('#lessons').hidden = false; renderLessons(); }

@@ -227,6 +227,14 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
 /* --- Модальное окно --- */
 .modal { position: fixed; inset: 0; background: rgba(12, 16, 14, .42); display: grid; place-items: center; z-index: 50; padding: 20px; }
 .modal[hidden] { display: none; }
+.modal { animation: fade-in .12s ease-out both; }
+.modal .modal-box { animation: pop-in .16s var(--ease) both; }
+.modal.closing { animation: fade-out .12s ease-in both; pointer-events: none; }
+.modal.closing .modal-box { animation: pop-out .12s ease-in both; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(.96) translateY(4px); } }
+@keyframes pop-out { to { opacity: 0; transform: scale(.97); } }
 .modal-box { background: var(--card); border-radius: 22px; padding: 20px 18px 18px; width: min(340px, 100%); text-align: center; box-shadow: var(--hi), var(--e3); }
 .modal-box p { margin: 0 0 16px; font-weight: 650; font-size: 17px; letter-spacing: -.01em; line-height: 1.35; }
 .modal-options { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
@@ -373,13 +381,17 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
   line-height: 1; filter: drop-shadow(0 10px 12px rgba(0,0,0,.35)) drop-shadow(0 2px 3px rgba(0,0,0,.25)); will-change: transform; }
 
 /* --- Нижний лист --- */
-.sheet-back { position: fixed; inset: 0; z-index: 40; background: rgba(12, 16, 14, 0); transition: background .22s; display: flex; align-items: flex-end; justify-content: center; }
+.sheet-back { position: fixed; inset: 0; z-index: 40; background: rgba(12, 16, 14, .42); display: flex; align-items: flex-end; justify-content: center; }
 .sheet-back[hidden] { display: none; }
-.sheet-back.open { background: rgba(12, 16, 14, .42); }
+.sheet-back.open { animation: fade-in .16s ease-out both; }
+.sheet-back.closing { animation: fade-out .14s ease-in both; pointer-events: none; }
+.sheet-back.open .sheet { animation: sheet-up .2s var(--ease) both; }
+.sheet-back.closing .sheet { animation: sheet-down .14s ease-in both; }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes sheet-down { to { transform: translateY(100%); } }
 .sheet { width: min(100%, 560px); background: var(--card); border-radius: 22px 22px 0 0;
-  padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .26s var(--ease);
-  box-shadow: var(--hi), var(--e3); }
-.sheet-back.open .sheet { transform: none; }
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); transition: transform .2s var(--ease); touch-action: pan-x;
+  box-shadow: var(--hi), var(--e3); will-change: transform; }
 .grab { width: 38px; height: 5px; border-radius: 99px; background: var(--hair-2); margin: 0 auto 10px; }
 .sheet-title { margin: 4px 0 6px; font-size: 20px; text-align: center; letter-spacing: -.015em; }
 .sheet .seg button { height: 44px; font-size: 15px; }
@@ -398,7 +410,7 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
 .result .muted { color: var(--muted); font-size: 14px; margin-top: 10px; }
 
 /* предупреждение тренера: фон не затемняем, чтобы угроза на доске была видна */
-.sheet-back[data-kind="coach"].open { background: rgba(0,0,0,.08); }
+.sheet-back[data-kind="coach"] { background: rgba(0,0,0,.08); }
 .sq.threat::before { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 4px #ff3b30; }
 .coach-head { display: flex; align-items: center; gap: 10px; justify-content: center; margin-top: 2px; }
 .coach-head b { font-size: 18px; letter-spacing: -.01em; }
@@ -520,9 +532,9 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
   .move-strip b ~ b { margin-left: 0; }
 
   .sheet-back { align-items: center; }
-  .sheet { border-radius: 20px; width: min(440px, calc(100% - 40px)); padding-bottom: 18px; transform: translateY(16px) scale(.98); opacity: 0;
-    transition: transform .2s var(--ease), opacity .16s; }
-  .sheet-back.open .sheet { opacity: 1; }
+  .sheet { border-radius: 20px; width: min(440px, calc(100% - 40px)); padding-bottom: 18px; }
+  .sheet-back.open .sheet { animation-name: pop-in; animation-duration: .16s; }
+  .sheet-back.closing .sheet { animation-name: pop-out; animation-duration: .12s; }
   .grab { display: none; }
   .sheet-back[data-kind="coach"] { align-items: flex-end; padding-bottom: 24px; }
 }
