@@ -55,6 +55,29 @@ function ask(title, options, { cancel } = {}) {
   });
 }
 
+// ---------------- Уведомления (тосты) ----------------
+// Не перекрывают работу и не требуют ответа; кнопка действия — например, «Вернуть».
+function toast(text, { action, onAction, ms = 6000 } = {}) {
+  const box = $('#toasts');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<span></span>${action ? `<button>${action}</button>` : ''}`;
+  el.firstChild.textContent = text;
+  let timer = 0;
+  const hide = () => {
+    clearTimeout(timer);
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 160);
+  };
+  if (action) el.querySelector('button').onclick = () => { onAction?.(); hide(); };
+  box.append(el);
+  while (box.children.length > 3) box.firstChild.remove();
+  timer = setTimeout(hide, ms);
+  el.onpointerenter = () => clearTimeout(timer);
+  el.onpointerleave = () => { timer = setTimeout(hide, 2500); };
+}
+
 // ---------------- Отклик ----------------
 // Лёгкая вибрация: Android — vibrate, iPhone (Safari 18+) — клик по скрытому переключателю.
 const hapticEl = $('#haptic');
@@ -376,12 +399,19 @@ function plural(n, a, b, c) {
   if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return b;
   return c;
 }
-$('#reset-progress').onclick = async () => {
-  const ok = await ask('Сбросить весь прогресс?', [
-    { label: 'Отмена', value: false, cls: 'txt' },
-    { label: 'Сбросить', value: true, cls: 'txt primary' },
-  ], { cancel: false });
-  if (ok) { progress = {}; saveProgress(); openSections = {}; localStorage.removeItem(OKEY); renderLessons(); }
+// Сброс без подтверждения, но с возможностью отменить (как в Linear/Gmail): меньше кликов, нет страха ошибиться.
+$('#reset-progress').onclick = () => {
+  const snap = { progress, openSections };
+  progress = {}; saveProgress(); openSections = {}; localStorage.removeItem(OKEY); renderLessons(); renderSide();
+  toast('Прогресс уроков сброшен', {
+    action: 'Вернуть',
+    onAction: () => {
+      ({ progress, openSections } = snap);
+      saveProgress(); localStorage.setItem(OKEY, JSON.stringify(openSections));
+      if (!$('#lessons').hidden) renderLessons();
+      renderSide();
+    },
+  });
 };
 
 // ---------------- Урок ----------------
@@ -1003,7 +1033,7 @@ function showKeys() {
     <button class="btn primary big" data-act="done">Понятно</button>`, { done: closeSheet }, 'keys');
 }
 $('#side-keys').onclick = showKeys;
-function toggleSound() { S.setSound(!S.soundOn()); renderSoundBtn(); }
+function toggleSound() { S.setSound(!S.soundOn()); renderSoundBtn(); toast(S.soundOn() ? 'Звуки включены' : 'Звуки выключены', { ms: 1800 }); }
 function renderSoundBtn() {
   const on = S.soundOn();
   $('#side-sound').innerHTML = `${icon(on ? 'sound' : 'mute')}<span>${on ? 'Звуки включены' : 'Звуки выключены'}</span><kbd>M</kbd>`;
@@ -1280,12 +1310,18 @@ function renderPuzzleList() {
   }).join('');
 }
 
-$('#reset-puzzles').onclick = async () => {
-  const ok = await ask('Сбросить решённые задачи и рейтинг?', [
-    { label: 'Отмена', value: false, cls: 'txt' },
-    { label: 'Сбросить', value: true, cls: 'txt primary' },
-  ], { cancel: false });
-  if (ok) { solvedPz = {}; savePz(); review = {}; saveReview(); rating = freshRating(); saveRating(); renderPuzzleList(); }
+$('#reset-puzzles').onclick = () => {
+  const snap = { solvedPz, review, rating };
+  solvedPz = {}; savePz(); review = {}; saveReview(); rating = freshRating(); saveRating(); renderPuzzleList(); renderSide();
+  toast('Задачи и рейтинг сброшены', {
+    action: 'Вернуть',
+    onAction: () => {
+      ({ solvedPz, review, rating } = snap);
+      savePz(); saveReview(); saveRating();
+      if (!$('#puzzles').hidden) renderPuzzleList();
+      renderSide();
+    },
+  });
 };
 
 const Z = { note: '', set: null, k: 0, p: null, st: null, last: null, ply: 0, solved: false, busy: false, clean: true, hint: 0, timer: 0 };
