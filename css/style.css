@@ -594,3 +594,41 @@ kbd { font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif
 .key-row:last-child { border-bottom: 0; }
 .key-row kbd { font-size: 12px; }
 @media (pointer: coarse) and (max-width: 959px) { #side-keys { display: none; } }
+
+/* ================= Главная: «Продолжить» и статистика ================= */
+.hero { display: flex; align-items: center; gap: 16px; padding: 14px; margin: 4px 0 12px; background: var(--card); border-radius: 20px;
+  box-shadow: var(--hi), var(--e2); transition: transform .12s var(--ease), box-shadow .2s; }
+.hero:active { transform: scale(.985); }
+.board.mini-board { --size: 108px; min-width: 0; min-height: 0; margin: 0; flex: none; border-radius: 8px; pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .14), 0 2px 4px rgba(var(--sh), .14), 0 8px 16px -6px rgba(var(--sh), .25); }
+.mini-board .piece { text-shadow: none; -webkit-text-stroke-width: .5px; }
+.mini-board .sq.last::before { opacity: .85; }
+.hero-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.hero-text small { font-size: 13px; color: var(--muted); font-weight: 500; }
+.hero-text b { font-size: 19px; letter-spacing: -.015em; margin: 1px 0 2px; line-height: 1.2; }
+.hero-text > span { font-size: 14px; color: var(--muted); }
+.hero-text .hero-go { display: inline-flex; align-items: center; gap: 2px; margin-top: 10px; align-self: flex-start; color: var(--accent); font-weight: 650; font-size: 14px; }
+.hero-go .ico { font-size: 16px; stroke-width: 2.2; transition: transform .15s var(--ease); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.stat { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--card); border-radius: 14px; box-shadow: var(--e1); min-width: 0; }
+.stat span { display: flex; flex-direction: column; min-width: 0; }
+.stat small { font-size: 12px; color: var(--muted); }
+.stat b { font-size: 18px; letter-spacing: -.02em; line-height: 1.25; }
+.stat em { font-style: normal; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ring { width: 30px; height: 30px; flex: none; transform: rotate(-90deg); display: none; }
+.ring circle { fill: none; stroke: var(--bg-2); stroke-width: 4; }
+.ring .ring-on { stroke: var(--accent); stroke-linecap: round; transition: stroke-dasharray .6s var(--ease); }
+@media (min-width: 400px) { .ring { display: block; } }
+@media (hover: hover) and (pointer: fine) {
+  .hero:hover { box-shadow: var(--hi), var(--e3); }
+  .hero:hover .hero-go .ico { transform: translateX(3px); }
+}
+@media (min-width: 960px) {
+  #home .hero { grid-column: 1 / -1; padding: 18px; gap: 22px; margin: 0; }
+  #home .stats { grid-column: 1 / -1; margin: 0 0 4px; }
+  .board.mini-board { --size: 152px; }
+  .hero-text b { font-size: 24px; }
+  .hero-text > span { font-size: 15px; }
+  .stat { padding: 14px 16px; }
+  .ring { width: 36px; height: 36px; }
+}

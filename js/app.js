@@ -255,8 +255,8 @@ class Board {
       if (targets.has(i)) html += p ? '<span class="ring"></span>' : '<span class="dot"></span>';
       const bottom = this.flip ? r === 0 : r === 7;
       const left = this.flip ? f === 7 : f === 0;
-      if (bottom) html += `<span class="coord f">${'abcdefgh'[f]}</span>`;
-      if (left) html += `<span class="coord r">${8 - r}</span>`;
+      if (bottom && this.opts.coords !== false) html += `<span class="coord f">${'abcdefgh'[f]}</span>`;
+      if (left && this.opts.coords !== false) html += `<span class="coord r">${8 - r}</span>`;
       if (this.html[k] !== html) { cell.innerHTML = html; this.html[k] = html; }
     }
   }
@@ -276,10 +276,58 @@ function renderHome() {
     + (rating.n ? ` · рейтинг ${ratingText()}${R.isProvisional(rating) ? ' (примерный)' : ''}` : '') + (due ? ` · к повторению: ${due}` : '');
   if (!G.states.length) loadGame();
   const live = G.states.length && gameActive();
+  renderHero(live, nextL, due);
+  renderStats(done, total);
   $('#play-head').textContent = live ? 'Продолжить партию' : 'Сыграть с компьютером';
   $('#play-sub').textContent = live
     ? `${LEVELS[G.level].name} соперник · ход ${Math.floor(G.moves.length / 2) + 1}`
     : 'Закрепи знания в настоящей партии';
+}
+
+// Главная: «Продолжить» — самое полезное следующее действие с миниатюрой позиции
+let heroBoard = null;
+function renderHero(live, nextL, due) {
+  heroBoard ??= new Board($('#hero-board'), { coords: false });
+  let h, kicker, title, sub, go, st, last = null, flip = false;
+  if (live && G.moves.length) {
+    h = '#/play'; kicker = 'Партия идёт'; title = 'Продолжить партию'; go = 'Играть';
+    sub = `${LEVELS[G.level].name} соперник · ход ${Math.floor(G.moves.length / 2) + 1}`;
+    st = G.states.at(-1); last = G.moves.at(-1); flip = G.human === 'b';
+  } else if (due) {
+    const { set, k } = PZ_INDEX.get(dueIds()[0]);
+    h = '#/puzzle/review'; kicker = 'Повторение'; title = 'Работа над ошибками'; go = 'Повторить';
+    sub = `${due} ${plural(due, 'задача ждёт', 'задачи ждут', 'задач ждут')} повторения`;
+    st = C.parseFEN(puzzleAt(set, k).fen);
+  } else if (nextL) {
+    const sec = SECTIONS.find((x) => x.lessons.includes(nextL));
+    h = `#/lesson/${nextL.id}`; kicker = progress[ALL_LESSONS[0].id] ? 'Следующий урок' : 'Начни отсюда'; title = nextL.title; go = 'Начать урок';
+    sub = `${sec.title} · ${nextL.steps.length} ${plural(nextL.steps.length, 'шаг', 'шага', 'шагов')}`;
+    st = C.parseFEN(nextL.steps.find((x) => x.goal !== 'read')?.fen || nextL.steps[0].fen);
+  } else {
+    h = '#/puzzle/random'; kicker = 'Все уроки пройдены'; title = 'Задача твоего уровня'; go = 'Решать';
+    sub = rating.n ? `Рейтинг ${ratingText()}` : 'Сложность подстроится под тебя';
+    st = C.parseFEN(START_FEN);
+  }
+  $('#hero').href = h;
+  $('#hero-kicker').textContent = kicker;
+  $('#hero-title').textContent = title;
+  $('#hero-sub').textContent = sub;
+  $('#hero-go').innerHTML = `${go}${icon('chev')}`;
+  heroBoard.flip = flip;
+  heroBoard.set(st, { last, interactive: false });
+}
+
+function renderStats(done, total) {
+  const games = Object.values(stats).reduce((a, x) => ({ w: a.w + x.w, n: a.n + x.w + x.d + x.l }), { w: 0, n: 0 });
+  const tile = (label, value, sub, pct) => `
+    <div class="stat">
+      ${pct == null ? '' : `<svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5"/><circle cx="18" cy="18" r="15.5" class="ring-on" style="stroke-dasharray:${(pct * 97.4).toFixed(1)} 97.4"/></svg>`}
+      <span><small>${label}</small><b class="tnum">${value}</b><em>${sub}</em></span>
+    </div>`;
+  $('#stats').innerHTML =
+    tile('Уроки', `${done}/${total}`, done === total ? 'все пройдены' : 'пройдено', done / total)
+    + tile('Рейтинг', rating.n ? ratingText() : '—', rating.n ? (R.isProvisional(rating) ? 'примерный' : `${rating.n} ${plural(rating.n, 'задача', 'задачи', 'задач')}`) : 'реши задачу', null)
+    + tile('Партии', games.n ? `${games.w}/${games.n}` : '—', games.n ? 'побед' : 'ещё не играл', games.n ? games.w / games.n : null);
 }
 
 // ---------------- Список уроков ----------------
