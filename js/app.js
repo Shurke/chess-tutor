@@ -1748,7 +1748,7 @@ const puzzleTarget = () => (act.goal >= 20 ? 10 : act.goal >= 10 ? 5 : 3);
 function planItems() {
   const d = P.dayOf(act, P.dayKey());
   const out = [];
-  const nextL = ALL_LESSONS.find((l) => !progress[l.id]);
+  const nextL = nextLesson();
   if (nextL || d.l) {
     out.push(d.l ? { done: true, t: d.l > 1 ? `Пройдено уроков: ${d.l}` : 'Урок пройден', h: nextL ? `#/lesson/${nextL.id}` : '#/lessons', v: `+${d.l * P.POINTS.lesson}` }
       : { done: false, t: `Урок «${nextL.title}»`, h: `#/lesson/${nextL.id}`, v: `+${P.POINTS.lesson}` });
@@ -1827,7 +1827,7 @@ function recommendations() {
     const set = PUZZLE_SETS.find((x) => x.id === w.id);
     if (set) out.push({ ic: null, glyph: set.icon, t: `Тема «${set.title}»`, s: `Без ошибок ${pct(w.acc)} из ${w.n} ${plural(w.n, 'попытки', 'попыток', 'попыток')} — потренируйся на задачах этой темы`, h: `#/puzzle/${set.id}` });
   }
-  const nextL = ALL_LESSONS.find((l) => !progress[l.id]);
+  const nextL = nextLesson();
   if (nextL) out.push({ ic: 'book', t: `Урок «${nextL.title}»`, s: `${SECTIONS.find((x) => x.lessons.includes(nextL)).title} · следующий по порядку`, h: `#/lesson/${nextL.id}` });
   if (!rating.n) out.push({ ic: 'bolt', t: 'Узнай свой рейтинг', s: 'Реши несколько задач — сложность подстроится под тебя', h: '#/puzzle/random' });
   else if (!nextL) {
