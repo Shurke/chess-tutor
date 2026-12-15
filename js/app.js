@@ -6,6 +6,7 @@ import { icon, glyphIcon } from './icons.js';
 import { createPalette } from './palette.js';
 import * as S from './sound.js';
 import * as E from './engine.js';
+import * as P from './progress.js';
 
 const $ = (s) => document.querySelector(s);
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -15,6 +16,9 @@ const VS15 = '︎'; // просим iOS рисовать символ, а не �
 const PKEY = 'chess-tutor-progress';
 let progress = JSON.parse(localStorage.getItem(PKEY) || '{}');
 const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
+// Цель дня, серия, история рейтинга, темы, достижения (js/progress.js)
+let act = P.load(localStorage.getItem(P.KEY));
+const saveAct = () => localStorage.setItem(P.KEY, JSON.stringify(act));
 const OKEY = 'chess-tutor-open-sections';
 let openSections = JSON.parse(localStorage.getItem(OKEY) || '{}');
 
@@ -325,6 +329,7 @@ function renderHome() {
   const live = G.states.length && gameActive();
   renderHero(live, nextL, due);
   renderStats(done, total);
+  renderToday();
   $('#play-head').textContent = live ? 'Продолжить партию' : 'Сыграть с компьютером';
   $('#play-sub').textContent = live
     ? `${LEVELS[G.level].name} соперник · ход ${Math.floor(G.moves.length / 2) + 1}`
@@ -599,6 +604,7 @@ $('#btn-next').onclick = () => {
   if (!isLastStep()) { L.i++; startStep(); return; }
   progress[L.lesson.id] = true;
   saveProgress();
+  track('lesson');
   renderSide();
   const idx = ALL_LESSONS.indexOf(L.lesson);
   const next = ALL_LESSONS[idx + 1];
@@ -920,6 +926,7 @@ function finishGame() {
     localStorage.setItem(STKEY, JSON.stringify(stats));
     G.recorded = true;
     saveGame();
+    track('game', { win: res === 'win' });
   }
   haptic();
   renderSide();
@@ -1021,7 +1028,7 @@ document.addEventListener('keydown', (e) => {
 // Коды клавиш (KeyH), а не символы: работают и в русской раскладке.
 const screenId = () => document.querySelector('.screen:not([hidden])')?.id;
 const clickIf = (sel) => { const b = $(sel); if (!b || b.hidden || b.disabled) return false; b.click(); return true; };
-const PARENT = { lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', lesson: '#/lessons', puzzle: '#/puzzles' };
+const PARENT = { progress: '#/', lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', lesson: '#/lessons', puzzle: '#/puzzles' };
 const SHORTCUTS = {
   all: {
     '?': () => showKeys(),
@@ -1037,14 +1044,14 @@ const SHORTCUTS = {
     Digit1: () => pickLevel(0), Digit2: () => pickLevel(1), Digit3: () => pickLevel(2),
     KeyW: () => pickColor('w'), KeyB: () => pickColor('b'), KeyR: () => pickColor('r'), Enter: () => clickIf('#btn-start'),
   },
-  home: { KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; } },
+  home: { KeyS: () => { location.hash = '#/progress'; }, KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; } },
 };
 function pickLevel(k) { settings.level = k; saveSettings(); renderSetup(); }
 function pickColor(c) { settings.color = c; saveSettings(); renderSetup(); }
 
 const KEYS = [
   ['Везде', [['⌘K / Ctrl K', 'Поиск и быстрый переход'], ['/', 'Поиск'], ['Esc', 'Назад или закрыть окно'], ['?', 'Эта справка'], ['M', 'Звуки вкл/выкл']]],
-  ['Главная', [['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия']]],
+  ['Главная', [['S', 'Прогресс'], ['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия']]],
   ['Урок и задача', [['H', 'Подсказка'], ['R', 'Заново'], ['Enter', 'Дальше'], ['N', 'Следующая задача / пропустить']]],
   ['Партия', [['U / Backspace / ⌘Z', 'Ход назад'], ['H', 'Подсказка'], ['← →', 'Просмотр ходов'], [',', 'Настройки'], ['N', 'Новая партия']]],
   ['Новая партия', [['W / B / R', 'Белые / чёрные / случайно'], ['1 2 3', 'Уровень соперника'], ['Enter', 'Начать']]],
@@ -1224,9 +1231,10 @@ const dueIds = () => reviewIds().filter((id) => review[id].due <= Date.now()).so
 
 function recordReview(id, clean) {
   const r = review[id];
+  if (r && r.due <= Date.now()) P.today(act).rv = 1; // повторяли сегодня — пункт плана не пропадёт, когда очередь опустеет
   if (!clean) review[id] = { stage: 0, due: dayStart(INTERVALS[0]) };
   else if (r && r.due <= Date.now()) {
-    if (r.stage + 1 >= INTERVALS.length) delete review[id];
+    if (r.stage + 1 >= INTERVALS.length) { delete review[id]; act.learned++; saveAct(); }
     else review[id] = { stage: r.stage + 1, due: dayStart(INTERVALS[r.stage + 1]) };
   } else return;
   saveReview();
@@ -1301,6 +1309,8 @@ function rateRandom(solved) {
   rating.last = rating.r - before;
   rating.cur = null;
   saveRating();
+  P.pushRating(act, rating.r);
+  saveAct();
   renderSide();
   return rating.last;
 }
@@ -1462,6 +1472,7 @@ function pzSolved() {
   savePz();
   recordReview(Z.p.id, Z.clean);
   const d = rateRandom(true);
+  pzAttempt(true);
   const mate = C.status(Z.st) === 'mate';
   pzFeedback((mate ? 'Мат!' : 'Решено!') + (d === null ? '' : ` Рейтинг ${signed(d)}`), 'ok');
   if (Z.set.random) $('#puzzle-step').textContent = `★ ${ratingText()}`;
@@ -1524,6 +1535,7 @@ $('#pz-hint').onclick = () => {
 $('#pz-retry').onclick = startPuzzle;
 $('#pz-next').onclick = () => {
   if (!Z.solved && !Z.clean) recordReview(Z.p.id, false); // пропуск после ошибки — тоже к повторению
+  if (!Z.solved) pzAttempt(false);
   if (Z.set.random) {
     if (!Z.solved) { // «Слишком сложно»: 0 баллов и следующая задача проще
       const d = rateRandom(false);
@@ -1537,6 +1549,326 @@ $('#pz-next').onclick = () => {
   if (Z.k < n - 1) location.hash = `#/puzzle/${Z.set.id}/${Z.k + 2}`;
   else location.hash = '#/puzzles';
 };
+
+// ---------------- Прогресс и мотивация ----------------
+// Очки за занятия → цель дня → серия дней. План на сегодня на главной, подробности — на экране «Прогресс».
+const nDays = (n) => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
+const nPts = (n) => `${n} ${plural(n, 'очко', 'очка', 'очков')}`;
+const pct = (x) => `${Math.round(x * 100)}%`;
+
+function track(kind, extra) {
+  const was = P.goalMet(act, P.dayKey());
+  P.record(act, kind, extra);
+  saveAct();
+  if (!was && P.goalMet(act, P.dayKey())) {
+    const n = P.streak(act).n;
+    setTimeout(() => toast(n > 1 ? `Цель дня выполнена · ${nDays(n)} подряд` : 'Цель дня выполнена',
+      { action: 'Прогресс', onAction: go('#/progress') }), 900);
+  }
+  checkAch();
+}
+
+// Итог попытки задачи: тема (для рекомендаций), серия чистых решений, очки.
+function pzAttempt(solved) {
+  const clean = solved && Z.clean;
+  const th = PZ_INDEX.has(Z.p.id) ? themeOf(Z.p.id) : null;
+  if (th && !th.study) P.recordTheme(act, th.id, clean);
+  act.run = clean ? act.run + 1 : 0;
+  act.bestRun = Math.max(act.bestRun, act.run);
+  if (solved) track('puzzle');
+  else saveAct();
+}
+
+function achCtx() {
+  const studies = PUZZLE_SETS.find((s) => s.study);
+  return {
+    lessons: ALL_LESSONS.filter((l) => progress[l.id]).length, lessonsTotal: ALL_LESSONS.length,
+    sections: SECTIONS.filter((s) => s.lessons.every((l) => progress[l.id])).length,
+    solved: Object.keys(solvedPz).length, studies: studies ? setDone(studies) : 0,
+    rating: rating.r, rated: rating.n > 0 && !R.isProvisional(rating),
+    streak: Math.max(P.bestStreak(act), P.streak(act).n), bestRun: act.bestRun,
+    wins: Object.values(stats).reduce((n, x) => n + x.w, 0), strongWins: stats[2]?.w || 0, learned: act.learned,
+  };
+}
+function checkAch(silent = false) {
+  const got = P.checkAchievements(act, achCtx());
+  if (!got.length) return;
+  saveAct();
+  if (silent) return;
+  got.slice(0, 2).forEach((x, i) => setTimeout(() => toast(`Достижение: ${x.title}`, { action: 'Смотреть', onAction: go('#/progress') }), 1400 + i * 350));
+}
+
+// Кольцо цели дня
+function goalRing(cur, goal, size = 44) {
+  const f = Math.min(1, cur / goal);
+  return `<svg class="goal-ring ${f >= 1 ? 'is-met' : ''}" viewBox="0 0 36 36" width="${size}" height="${size}" aria-hidden="true">
+    <circle cx="18" cy="18" r="15.5"/><circle cx="18" cy="18" r="15.5" class="on" style="stroke-dasharray:${(f * 97.4).toFixed(1)} 97.4"/>
+    ${f >= 1 ? '<path class="tick" d="m12.5 18.5 4 4 7-8"/>' : `<text x="18" y="18" class="tnum">${cur}</text>`}</svg>`;
+}
+const puzzleTarget = () => (act.goal >= 20 ? 10 : act.goal >= 10 ? 5 : 3);
+
+// План на сегодня: урок (или партия), повторение ошибок, задачи своего уровня
+function planItems() {
+  const d = P.dayOf(act, P.dayKey());
+  const out = [];
+  const nextL = ALL_LESSONS.find((l) => !progress[l.id]);
+  if (nextL || d.l) {
+    out.push(d.l ? { done: true, t: d.l > 1 ? `Пройдено уроков: ${d.l}` : 'Урок пройден', h: nextL ? `#/lesson/${nextL.id}` : '#/lessons', v: `+${d.l * P.POINTS.lesson}` }
+      : { done: false, t: `Урок «${nextL.title}»`, h: `#/lesson/${nextL.id}`, v: `+${P.POINTS.lesson}` });
+  } else out.push({ done: d.g > 0, t: d.g ? 'Партия сыграна' : 'Сыграть партию', h: '#/play', v: `+${P.POINTS.game}` });
+  const due = dueIds().length;
+  if (due || d.rv) out.push({ done: !due, t: due ? `Повторить ошибки: ${due}` : 'Ошибки повторены', h: due ? '#/puzzle/review' : '#/puzzles', v: due ? `${due}` : '' });
+  const need = puzzleTarget();
+  out.push({ done: d.p >= need, t: `Решить ${need} ${plural(need, 'задачу', 'задачи', 'задач')}`, h: '#/puzzle/random', v: `${Math.min(d.p, need)}/${need}` });
+  return out;
+}
+
+function renderToday() {
+  const d = P.dayOf(act, P.dayKey());
+  const s = P.streak(act);
+  const met = d.pts >= act.goal;
+  const sub = met ? `Выполнена · ${nPts(d.pts)}`
+    : s.atRisk ? `Ещё ${nPts(act.goal - d.pts)} — и серия продолжится`
+      : `${d.pts} из ${act.goal} · ещё ${nPts(act.goal - d.pts)}`;
+  $('#today').innerHTML = `
+    <a class="today-head" href="#/progress">
+      ${goalRing(d.pts, act.goal)}
+      <span class="today-txt"><b>Цель дня</b><small>${sub}</small></span>
+      <span class="streak-pill ${s.n ? (s.today ? 'on' : 'risk') : ''}" title="Серия дней с выполненной целью">${icon('flame')}<b class="tnum">${s.n}</b></span>
+    </a>
+    <div class="plan">${planItems().map((x) => `
+      <a class="plan-item ${x.done ? 'is-done' : ''}" href="${x.h}">
+        <span class="tick">${icon('check')}</span><span class="plan-t">${x.t}</span><em class="tnum">${x.v}</em>
+      </a>`).join('')}
+    </div>`;
+}
+
+// ---------- Экран «Прогресс» ----------
+const card = (cls, title, body, extra = '') => `<section class="pcard ${cls}">${title ? `<header class="pcard-h"><h3>${title}</h3>${extra}</header>` : ''}${body}</section>`;
+const bar = (f, cls = '') => `<span class="pbar ${cls}"><i style="width:${(Math.max(0, Math.min(1, f)) * 100).toFixed(1)}%"></i></span>`;
+const fmtDay = (key) => new Date(`${key}T12:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+
+function heatmap() {
+  const WEEKS = wide.matches ? 26 : 17;
+  const todayKey = P.dayKey();
+  const dow = (new Date().getDay() + 6) % 7; // понедельник = 0
+  const start = P.addDays(todayKey, -(WEEKS - 1) * 7 - dow);
+  let cells = '';
+  for (let i = 0; i < WEEKS * 7; i++) {
+    const key = P.addDays(start, i);
+    if (key > todayKey) { cells += '<i class="fut"></i>'; continue; }
+    const d = P.dayOf(act, key), g = P.goalOf(act, key);
+    const lv = !d.pts ? 0 : d.pts < g ? 1 : d.pts < 2 * g ? 2 : 3;
+    cells += `<i class="l${lv}${key === todayKey ? ' now' : ''}" title="${fmtDay(key)}: ${d.pts ? nPts(d.pts) : 'без занятий'}${P.goalMet(act, key) ? ', цель выполнена' : ''}"></i>`;
+  }
+  return `<div class="heat" style="--weeks:${WEEKS}" role="img" aria-label="Занятия по дням за ${WEEKS} недель">${cells}</div>
+    <div class="heat-key"><span>${WEEKS} ${plural(WEEKS, 'неделя', 'недели', 'недель')}</span><span class="heat-scale">Меньше <i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i> Больше</span></div>`;
+}
+
+function streakCard() {
+  const s = P.streak(act), best = Math.max(P.bestStreak(act), s.n);
+  const d = P.dayOf(act, P.dayKey());
+  const sub = s.today ? 'Цель на сегодня выполнена' : s.atRisk ? `Сегодня ещё ${nPts(Math.max(0, act.goal - d.pts))} — и серия продолжится` : 'Выполни цель дня, чтобы начать серию';
+  return card('streak-card', '', `
+    <div class="streak-top">
+      <span class="streak-ico ${s.n ? (s.today ? 'on' : 'risk') : ''}">${icon('flame')}</span>
+      <span class="streak-txt"><b><span class="tnum">${s.n}</span> ${plural(s.n, 'день', 'дня', 'дней')} подряд</b><small>${sub}${best > s.n ? ` · рекорд ${nDays(best)}` : ''}</small></span>
+      ${goalRing(d.pts, act.goal, 48)}
+    </div>
+    ${heatmap()}
+    <div class="goal-pick" role="radiogroup" aria-label="Цель дня">${P.GOALS.map((g) => `
+      <button role="radio" aria-checked="${act.goal === g.pts}" data-goal="${g.pts}"><b class="tnum">${g.pts}</b><span>${g.name}</span><small>${g.text}</small></button>`).join('')}
+    </div>
+    <p class="pnote">Задача — ${nPts(P.POINTS.puzzle)}, урок и партия — по ${P.POINTS.lesson}. Серия растёт каждый день, когда цель выполнена.</p>`);
+}
+
+function recommendations() {
+  const out = [];
+  const due = dueIds().length;
+  if (due) out.push({ ic: 'repeat', t: 'Работа над ошибками', s: `${due} ${plural(due, 'задача ждёт', 'задачи ждут', 'задач ждут')} повторения — так ошибки не повторятся в партии`, h: '#/puzzle/review' });
+  for (const w of P.weakThemes(act).filter((x) => x.acc < 0.75).slice(0, 2)) {
+    const set = PUZZLE_SETS.find((x) => x.id === w.id);
+    if (set) out.push({ ic: null, glyph: set.icon, t: `Тема «${set.title}»`, s: `Без ошибок ${pct(w.acc)} из ${w.n} ${plural(w.n, 'попытки', 'попыток', 'попыток')} — потренируйся на задачах этой темы`, h: `#/puzzle/${set.id}` });
+  }
+  const nextL = ALL_LESSONS.find((l) => !progress[l.id]);
+  if (nextL) out.push({ ic: 'book', t: `Урок «${nextL.title}»`, s: `${SECTIONS.find((x) => x.lessons.includes(nextL)).title} · следующий по порядку`, h: `#/lesson/${nextL.id}` });
+  if (!rating.n) out.push({ ic: 'bolt', t: 'Узнай свой рейтинг', s: 'Реши несколько задач — сложность подстроится под тебя', h: '#/puzzle/random' });
+  else if (!nextL) {
+    const lv = stats[1]?.w ? 2 : stats[0]?.w ? 1 : 0;
+    out.push({ ic: null, glyph: '♞', t: `Партия с соперником «${LEVELS[lv].name}»`, s: 'Проверь знания в игре', h: '#/play/new' });
+  }
+  return out.slice(0, 3);
+}
+
+function ratingChart() {
+  const h = act.hist;
+  if (h.length < 2) return `<p class="pempty">График появится, когда решишь пару задач в режиме <a href="#/puzzle/random">«Решать задачи»</a>.</p>`;
+  const W = 320, H = 120, PL = 2, PR = 36, PT = 10, PB = 10;
+  const rs = h.map((x) => x[1]);
+  let lo = Math.min(...rs), hi = Math.max(...rs);
+  const pad = Math.max(20, (hi - lo) * 0.12); lo = Math.floor((lo - pad) / 50) * 50; hi = Math.ceil((hi + pad) / 50) * 50;
+  const X = (i) => PL + (i / (h.length - 1)) * (W - PL - PR);
+  const Y = (r) => PT + (1 - (r - lo) / (hi - lo)) * (H - PT - PB);
+  const pts = h.map((x, i) => `${X(i).toFixed(1)},${Y(x[1]).toFixed(1)}`).join(' ');
+  const mid = Math.round((lo + hi) / 2 / 50) * 50;
+  const grid = [hi, mid, lo].map((v) => `<line x1="${PL}" x2="${W - PR}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('');
+  // Подписи оси — HTML поверх SVG: при растяжении графика по ширине текст не искажается
+  const labels = [hi, mid, lo].map((v) => `<span class="chart-y tnum" style="top:${(Y(v) / H) * 100}%">${v}</span>`).join('');
+  return `<div class="chart" data-lo="${lo}" data-hi="${hi}">
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart-svg" role="img" aria-label="Рейтинг: от ${rs[0]} до ${rs.at(-1)}">
+      <g class="grid">${grid}</g>
+      <polygon class="area" points="${PL},${H - PB} ${pts} ${X(h.length - 1)},${H - PB}"/>
+      <polyline class="line" points="${pts}"/>
+      <line class="cross" x1="0" x2="0" y1="${PT}" y2="${H - PB}" style="display:none"/>
+    </svg>${labels}
+    <span class="chart-dot" style="left:${(X(h.length - 1) / W) * 100}%;top:${(Y(rs.at(-1)) / H) * 100}%"></span>
+    <span class="chart-tip" hidden></span>
+  </div>`;
+}
+// Подсказка над графиком: ближайшая точка к указателю
+function bindChart(root) {
+  const el = root.querySelector('.chart');
+  if (!el) return;
+  const svg = el.querySelector('svg'), cross = el.querySelector('.cross'), dot = el.querySelector('.chart-dot'), tip = el.querySelector('.chart-tip');
+  const h = act.hist, W = 320, H = 120, PR = 36, PT = 10, PB = 10;
+  const rs = h.map((x) => x[1]);
+  const lo = +el.dataset.lo, hi = +el.dataset.hi;
+  const X = (i) => 2 + (i / (h.length - 1)) * (W - 2 - PR);
+  const Y = (r) => PT + (1 - (r - lo) / (hi - lo)) * (H - PT - PB);
+  const show = (i) => {
+    const x = X(i), y = Y(rs[i]);
+    cross.style.display = ''; cross.setAttribute('x1', x); cross.setAttribute('x2', x);
+    dot.style.left = `${(x / W) * 100}%`; dot.style.top = `${(y / H) * 100}%`;
+    tip.hidden = false;
+    tip.innerHTML = `<b class="tnum">${rs[i]}</b> ${new Date(h[i][0] * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}`;
+    tip.style.left = `${Math.min(88, Math.max(12, (x / W) * 100))}%`;
+  };
+  const reset = () => { cross.style.display = 'none'; tip.hidden = true; dot.style.left = `${(X(h.length - 1) / W) * 100}%`; dot.style.top = `${(Y(rs.at(-1)) / H) * 100}%`; };
+  el.onpointermove = (e) => {
+    const r = svg.getBoundingClientRect();
+    const fx = ((e.clientX - r.left) / r.width) * W;
+    show(Math.max(0, Math.min(h.length - 1, Math.round(((fx - 2) / (W - 2 - PR)) * (h.length - 1)))));
+  };
+  el.onpointerleave = reset;
+}
+
+function ratingCard() {
+  const h = act.hist;
+  const weekAgo = Date.now() / 1000 - 7 * 86400;
+  const base = h.find((x) => x[0] >= weekAgo);
+  const idx = base ? h.indexOf(base) : -1;
+  const from = idx > 0 ? h[idx - 1][1] : h[0]?.[1];
+  const delta = h.length && base ? rating.r - from : null;
+  const best = h.length ? Math.max(...h.map((x) => x[1])) : null;
+  const head = rating.n
+    ? `<div class="big-num"><b class="tnum">${rating.r}</b><span>${delta ? `<em class="${delta > 0 ? 'up' : 'down'}">${signed(delta)}</em> за неделю` : ''}${best && best > rating.r ? `${delta ? ' · ' : ''}лучший ${best}` : ''}${R.isProvisional(rating) ? `${delta || (best && best > rating.r) ? ' · ' : ''}${settleText()}` : ''}</span></div>`
+    : '';
+  return card('rating-card', 'Рейтинг задач', head + ratingChart());
+}
+
+function themesCard() {
+  const rows = PUZZLE_SETS.filter((s) => !s.study && act.themes[s.id]).map((s) => ({ s, t: act.themes[s.id] }));
+  if (!rows.length) return card('themes-card', 'Темы задач', '<p class="pempty">Здесь будет видно, какие темы получаются лучше, а какие стоит подтянуть.</p>');
+  rows.sort((a, b) => a.t.c / a.t.n - b.t.c / b.t.n);
+  return card('themes-card', 'Темы задач', `<div class="prows">${rows.map(({ s, t }) => `
+    <a class="prow" href="#/puzzle/${s.id}"><span class="prow-t">${s.title}</span>${bar(t.c / t.n)}<em class="tnum">${pct(t.c / t.n)}<small> · ${t.n}</small></em></a>`).join('')}
+    </div><p class="pnote">Доля задач, решённых без ошибок и подсказок · число попыток</p>`);
+}
+
+function lessonsCard() {
+  return card('lessons-card', 'Уроки', `<div class="prows">${SECTIONS.map((s) => {
+    const d = s.lessons.filter((l) => progress[l.id]).length;
+    return `<a class="prow" href="#/lessons"><span class="prow-t">${s.title}</span>${bar(d / s.lessons.length)}<em class="tnum">${d}/${s.lessons.length}</em></a>`;
+  }).join('')}</div>`);
+}
+
+function gamesCard() {
+  const any = LEVELS.some((_, k) => stats[k]);
+  if (!any) return card('games-card', 'Партии', '<p class="pempty">Сыграй с компьютером — здесь появятся результаты по каждому сопернику. <a href="#/play/new">Новая партия</a></p>');
+  return card('games-card', 'Партии', `<div class="prows">${LEVELS.map((lv, k) => {
+    const x = stats[k] || { w: 0, d: 0, l: 0 }, n = x.w + x.d + x.l;
+    const seg = (v, c) => (v ? `<i class="${c}" style="flex:${v}"></i>` : '');
+    return `<div class="prow"><span class="prow-t">${lv.name}</span><span class="pbar stack">${n ? seg(x.w, 'w') + seg(x.d, 'd') + seg(x.l, 'l') : ''}</span><em class="tnum">${n ? `${x.w} · ${x.d} · ${x.l}` : '—'}</em></div>`;
+  }).join('')}</div>
+    <p class="pnote legend"><span><i class="w"></i>Победы</span><span><i class="d"></i>Ничьи</span><span><i class="l"></i>Поражения</span></p>`);
+}
+
+function achCard() {
+  const ctx = achCtx();
+  const got = P.ACHIEVEMENTS.filter((x) => act.ach[x.id]).length;
+  return card('ach-card', 'Достижения', `<div class="ach-grid">${P.ACHIEVEMENTS.map((x) => {
+    const at = act.ach[x.id];
+    const [v, need] = x.of(ctx);
+    const sub = at ? new Date(at * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : x.text;
+    return `<div class="ach ${at ? 'is-got' : ''}" title="${x.text}">
+      <span class="ach-ico">${icon(at ? x.icon : 'lock')}</span>
+      <span class="ach-txt"><b>${x.title}</b><small>${sub}</small>${!at && need > 1 && v > 0 ? `${bar(v / need, 'thin')}<small class="tnum">${Math.min(v, need)} из ${need}</small>` : ''}</span>
+    </div>`;
+  }).join('')}</div>`, `<span class="pcount tnum">${got}/${P.ACHIEVEMENTS.length}</span>`);
+}
+
+function backupCard() {
+  return card('backup-card', 'Резервная копия', `
+    <p class="pnote">Прогресс хранится только на этом устройстве. Сохрани его в файл, чтобы не потерять или перенести на другой телефон или компьютер.</p>
+    <div class="sheet-row">
+      <button class="btn ghost" id="btn-export">${icon('download')}Сохранить в файл</button>
+      <button class="btn ghost" id="btn-import">${icon('upload')}Загрузить из файла</button>
+    </div>`);
+}
+
+function renderProgress() {
+  const rec = recommendations();
+  $('#progress-body').innerHTML = streakCard()
+    + (rec.length ? card('rec-card', 'Что дальше', `<div class="lesson-list">${rec.map((x) => `
+      <a class="lesson-item" href="${x.h}"><span class="lesson-icon">${x.ic ? icon(x.ic) : glyphIcon(x.glyph)}</span>
+        <span><div class="t">${x.t}</div><div class="s">${x.s}</div></span><span class="chev">${icon('chev')}</span></a>`).join('')}</div>`) : '')
+    + ratingCard() + themesCard() + lessonsCard() + gamesCard() + achCard() + backupCard();
+  const body = $('#progress-body');
+  body.querySelectorAll('[data-goal]').forEach((b) => {
+    b.onclick = () => { P.setGoal(act, +b.dataset.goal); saveAct(); checkAch(); renderProgress(); renderSide(); };
+  });
+  bindChart(body);
+  $('#btn-export').onclick = exportProgress;
+  $('#btn-import').onclick = () => $('#import-file').click();
+}
+
+// ---------- Резервная копия: файл JSON со всеми данными приложения ----------
+async function exportProgress() {
+  const name = `chess-progress-${P.dayKey()}.json`;
+  const blob = new Blob([JSON.stringify(P.makeBackup(localStorage))], { type: 'application/json' });
+  // На iPhone «Поделиться» — самый надёжный путь сохранить файл (в «Файлы», AirDrop, почту).
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare) {
+    const file = new File([blob], name, { type: 'application/json' });
+    if (navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Файл с прогрессом сохранён', { ms: 2500 });
+}
+const UNDO_KEY = 'chess-tutor-import-undo';
+$('#import-file').onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  let b;
+  try { b = P.parseBackup(await f.text()); } catch (err) { toast(err.message); return; }
+  // Текущие данные — в sessionStorage, чтобы после перезагрузки можно было нажать «Вернуть».
+  sessionStorage.setItem(UNDO_KEY, JSON.stringify({ data: P.makeBackup(localStorage).data, at: b.at }));
+  P.applyBackup(localStorage, b.data);
+  location.reload();
+};
+function importedToast() {
+  const u = JSON.parse(sessionStorage.getItem(UNDO_KEY) || 'null');
+  if (!u) return;
+  sessionStorage.removeItem(UNDO_KEY);
+  const when = u.at ? ` от ${new Date(u.at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}` : '';
+  toast(`Прогресс загружен из файла${when}`, { action: 'Вернуть', ms: 10000, onAction: () => { P.applyBackup(localStorage, u.data); location.reload(); } });
+}
 
 // ---------------- Командная палитра ----------------
 const go = (h) => () => { location.hash = h; };
@@ -1553,6 +1885,9 @@ const palette = createPalette({
     out.push({ group: 'Действия', title: S.soundOn() ? 'Выключить звуки' : 'Включить звуки', icon: icon(S.soundOn() ? 'mute' : 'sound'), keywords: 'звук громкость', run: toggleSound });
     out.push({ group: 'Действия', title: 'Горячие клавиши', icon: icon('keyboard'), hint: '?', keywords: 'клавиатура', run: showKeys });
     A('Главная', 'home', '#/');
+    A('Прогресс', 'chart', '#/progress', P.streak(act).n ? `серия ${P.streak(act).n}` : '', 'статистика достижения серия цель рейтинг');
+    out.push({ group: 'Действия', title: 'Сохранить прогресс в файл', icon: icon('download'), keywords: 'резервная копия экспорт бэкап', run: exportProgress });
+    out.push({ group: 'Действия', title: 'Загрузить прогресс из файла', icon: icon('upload'), keywords: 'резервная копия импорт восстановить', run: () => $('#import-file').click() });
     A('Все уроки', 'book', '#/lessons');
     A('Задачи и этюды', 'puzzle', '#/puzzles');
     for (const s of SECTIONS) for (const l of s.lessons) {
@@ -1570,7 +1905,7 @@ if (!/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelectorAll('.kbd
 
 // ---------------- Навигация ----------------
 // Глубина экрана: при возврате «наверх» анимация идёт в обратную сторону
-const DEPTH = { '': 0, lessons: 1, puzzles: 1, play: 1, lesson: 2, puzzle: 2 };
+const DEPTH = { '': 0, progress: 1, lessons: 1, puzzles: 1, play: 1, lesson: 2, puzzle: 2 };
 let lastDepth = 0;
 function route() {
   const h = location.hash || '#/';
@@ -1584,6 +1919,7 @@ function route() {
   if (page !== 'play') { clearTimeout(compTimer); G.thinking = false; }
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
   else if (page === 'lessons') { $('#lessons').hidden = false; renderLessons(); }
+  else if (page === 'progress') { $('#progress').hidden = false; renderProgress(); }
   else if (page === 'play' && id === 'new') { $('#setup').hidden = false; if (!G.states.length) loadGame(); renderSetup(); }
   else if (page === 'play') {
     if (!G.states.length) loadGame();
@@ -1605,6 +1941,9 @@ function renderSide() {
   const done = ALL_LESSONS.filter((l) => progress[l.id]).length;
   $('#side-lessons').textContent = `${done}/${ALL_LESSONS.length}`;
   $('#side-rating').textContent = rating.n ? `${rating.r}` : '';
+  const sn = P.streak(act);
+  $('#side-streak').innerHTML = sn.n ? `${icon('flame')}${sn.n}` : '';
+  $('#side-streak').classList.toggle('risk', sn.atRisk);
   const due = dueIds().length;
   $('#side-due').textContent = due ? `${due}` : '';
   $('#side-due').classList.toggle('badge', !!due);
@@ -1614,7 +1953,9 @@ function renderSide() {
 const wide = matchMedia('(min-width: 960px)');
 wide.addEventListener('change', renderSide);
 window.addEventListener('hashchange', route);
+checkAch(true); // уже заработанное до появления достижений отмечаем молча
 route();
+importedToast();
 requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('boot')));
 
 // ---------------- Офлайн ----------------

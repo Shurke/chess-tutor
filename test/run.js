@@ -6,6 +6,7 @@ import * as C from '../js/chess.js';
 import { SECTIONS } from '../js/lessons.js';
 import { PUZZLE_SETS, EXTRA_PUZZLES } from '../js/puzzles.js';
 import * as R from '../js/rating.js';
+import * as P from '../js/progress.js';
 
 let failures = 0;
 const fail = (msg) => { failures++; console.log(`  ✗ ${msg}`); };
@@ -264,6 +265,46 @@ for (const [fen, u, expect, name] of COACH) {
   const got = !!C.blunder(st, m);
   if (got === expect) ok(`${name}: ${u} ${got ? 'зевок' : 'без предупреждения'}`);
   else fail(`${name}: ${u} — ожидалось ${expect ? 'предупреждение' : 'без предупреждения'}`);
+}
+
+// ---------------- прогресс: цель дня, серия, достижения, резервная копия ----------------
+console.log('\nпрогресс');
+{
+  const check = (c, msg) => (c ? ok(msg) : fail(msg));
+  const T = (key) => new Date(`${key}T15:00`).getTime();
+  check(P.addDays('2026-03-28', 2) === '2026-03-30' && P.addDays('2026-01-01', -1) === '2025-12-31', 'даты: сдвиг через смену времени и год');
+  const a = P.fresh();
+  for (const k of ['2026-12-10', '2026-12-11', '2026-12-12']) { P.record(a, 'lesson', {}, T(k)); P.record(a, 'puzzle', {}, T(k)); P.record(a, 'puzzle', {}, T(k)); }
+  P.record(a, 'puzzle', {}, T('2026-12-08'));
+  check(P.goalMet(a, '2026-12-12') && !P.goalMet(a, '2026-12-08'), 'цель дня: 5 очков (урок 3 + 2 задачи)');
+  let s = P.streak(a, '2026-12-13');
+  check(s.n === 3 && s.atRisk && !s.today, 'серия не сгорает, пока день не кончился');
+  check(P.streak(a, '2026-12-14').n === 0, 'пропущенный день обнуляет серию');
+  P.record(a, 'game', { win: true }, T('2026-12-13')); P.record(a, 'puzzle', {}, T('2026-12-13')); P.record(a, 'puzzle', {}, T('2026-12-13'));
+  s = P.streak(a, '2026-12-13');
+  check(s.n === 4 && s.today && P.dayOf(a, '2026-12-13').w === 1, 'партия даёт 3 очка, серия растёт');
+  check(P.bestStreak(a) === 4, 'лучшая серия');
+  P.setGoal(a, 20);
+  check(P.goalMet(a, '2026-12-12'), 'смена цели не переписывает прошлые дни');
+  for (let i = 0; i < 6; i++) P.recordTheme(a, 'fork', i < 1);
+  for (let i = 0; i < 6; i++) P.recordTheme(a, 'pin', i < 5);
+  P.recordTheme(a, 'mate1', false);
+  const w = P.weakThemes(a);
+  check(w[0].id === 'fork' && !w.some((x) => x.id === 'mate1'), 'слабая тема — вилка; тема с 1 попыткой не в счёт');
+  const ctx = { lessons: 1, lessonsTotal: 21, sections: 0, solved: 0, studies: 0, rating: 1100, rated: false, streak: 3, bestRun: 0, wins: 0, strongWins: 0, learned: 0 };
+  const got = P.checkAchievements(a, ctx).map((x) => x.id);
+  check(got.includes('lesson1') && got.includes('streak3') && !got.includes('r1000') && !got.includes('streak7'), `достижения: ${got.join(', ')}`);
+  check(P.checkAchievements(a, ctx).length === 0, 'достижение выдаётся один раз');
+  const mem = new Map([['chess-tutor-progress', '{"board":true}'], ['other-app', 'x']]);
+  const store = { get length() { return mem.size; }, key: (i) => [...mem.keys()][i], getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const b = P.makeBackup(store);
+  check(Object.keys(b.data).length === 1, 'копия берёт только данные приложения');
+  mem.set('chess-tutor-rating', '{}');
+  P.applyBackup(store, P.parseBackup(JSON.stringify(b)).data);
+  check(!mem.has('chess-tutor-rating') && mem.get('chess-tutor-progress') === '{"board":true}' && mem.get('other-app') === 'x', 'восстановление заменяет данные приложения');
+  let err = '';
+  try { P.parseBackup('{"foo":1}'); } catch (e) { err = e.message; }
+  check(err.includes('не файл'), 'чужой файл отклоняется');
 }
 
 console.log(failures ? `\n${failures} ошибок` : '\nВсё в порядке');
