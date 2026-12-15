@@ -1,0 +1,211 @@
+// Сквозные проверки интерфейса в настоящем браузере: `node test/ui.js`.
+// Нужен только Playwright с Chromium (в CI ставится отдельным шагом, в репозиторий не добавляется).
+// Сервер — встроенный node:http, без зависимостей.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+let chromium, devices;
+try {
+  ({ chromium, devices } = createRequire(import.meta.url)('playwright'));
+} catch {
+  console.log('Playwright не найден — UI-проверки пропущены (npm i --no-save playwright && npx playwright install chromium).');
+  process.exit(0);
+}
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const server = createServer(async (req, res) => {
+  const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
+  try {
+    const body = await readFile(join(ROOT, path.endsWith('/') ? path + 'index.html' : path));
+    res.writeHead(200, { 'content-type': TYPES[extname(path)] || (path.endsWith('/') ? 'text/html' : 'application/octet-stream') });
+    res.end(body);
+  } catch { res.writeHead(404); res.end(); }
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const URL0 = `http://127.0.0.1:${server.address().port}/`;
+
+let failures = 0;
+const ok = (m) => console.log(`  ✓ ${m}`);
+const fail = (m) => { failures++; console.log(`  ✗ ${m}`); };
+const check = (cond, m) => (cond ? ok(m) : fail(m));
+
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+async function page(opts = {}, init) {
+  const ctx = await browser.newContext({ serviceWorkers: 'block', ...opts });
+  if (init) await ctx.addInitScript(init);
+  const p = await ctx.newPage();
+  p.errors = [];
+  p.on('pageerror', (e) => p.errors.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error') p.errors.push(m.text()); });
+  return p;
+}
+const go = async (p, hash) => { await p.evaluate((h) => { location.hash = h; }, hash); await p.waitForTimeout(250); };
+const visible = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s); return !!e && !e.closest('[hidden]'); }, sel);
+const KNOWN = () => { localStorage.setItem('chess-tutor-profile', '{"level":null}'); };
+
+console.log('Первый запуск');
+{
+  const p = await page(devices['iPhone 13']);
+  await p.goto(URL0);
+  check(await visible(p, '#welcome'), 'новому ученику показывается знакомство');
+  check(await p.isDisabled('#welcome-go'), 'кнопка «Начать» ждёт выбора');
+  await p.click('#welcome-pick [data-k="3"]');
+  await p.click('#welcome-go');
+  await p.waitForTimeout(300);
+  check(await p.evaluate(() => location.hash) === '#/puzzle/random', 'уверенный игрок попадает к задачам');
+  const r = await p.evaluate(() => JSON.parse(localStorage.getItem('chess-tutor-rating')).r);
+  check(r === 1250, `стартовый рейтинг по уровню (${r})`);
+  await go(p, '#/');
+  check(await visible(p, '#home'), 'после знакомства главная открывается как обычно');
+  await go(p, '#/welcome');
+  await p.click('#welcome-pick [data-k="2"]');
+  await p.click('#welcome-go');
+  await p.waitForTimeout(300);
+  check(await p.textContent('#lesson-title') === 'Ценность фигур', 'средний уровень начинает с урока о материале');
+  await go(p, '#/');
+  check(await p.textContent('#hero-title') === 'Ценность фигур', 'главная предлагает продолжить с выбранного урока');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+}
+{
+  const p = await page(devices['iPhone 13']);
+  await p.goto(URL0);
+  await p.click('#welcome-skip');
+  await p.waitForTimeout(250);
+  check(await visible(p, '#home'), '«Пропустить» ведёт на главную');
+  await p.reload();
+  check(await visible(p, '#home'), 'знакомство не появляется снова');
+}
+
+console.log('Устойчивость');
+{
+  const p = await page({}, () => {
+    if (!sessionStorage.getItem('x')) {
+      sessionStorage.setItem('x', 1);
+      for (const k of ['progress', 'rating', 'puzzles', 'review', 'play-settings', 'play-stats', 'profile']) localStorage.setItem(`chess-tutor-${k}`, '{oops');
+      localStorage.setItem('chess-tutor-game', '{"moves":["e2e4"],"level":99,"human":"x"}');
+    }
+  });
+  await p.goto(URL0);
+  check(await p.evaluate(() => !!document.querySelector('.screen:not([hidden])')), 'повреждённые сохранения не ломают запуск');
+  await go(p, '#/play');
+  check(await visible(p, '#play') && (await p.textContent('#opp-name')).includes('Средний'), 'испорченная партия открывается с безопасным уровнем');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+}
+
+console.log('Клавиатура и диктор');
+{
+  const p = await page({ viewport: { width: 1280, height: 800 } }, KNOWN);
+  await p.goto(URL0 + '#/play/new');
+  await p.click('#color-pick [data-color="w"]');
+  await p.click('#btn-start');
+  await p.waitForTimeout(200);
+  await p.focus('#play-board');
+  await p.evaluate(() => document.querySelector('#play-board').dispatchEvent(new FocusEvent('focus')));
+  const label = () => p.evaluate(() => document.getElementById(document.querySelector('#play-board').getAttribute('aria-activedescendant'))?.getAttribute('aria-label'));
+  check((await label())?.startsWith('e1, белый король'), 'курсор начинается на своём короле');
+  await p.keyboard.press('ArrowUp');
+  await p.keyboard.press('Enter');
+  await p.keyboard.press('ArrowUp');
+  await p.keyboard.press('ArrowUp');
+  check((await label()) === 'e4, пусто, можно пойти', 'диктор называет клетку и возможный ход');
+  await p.keyboard.press('Enter');
+  await p.waitForTimeout(120);
+  check((await p.textContent('#sr')) === 'Белые: пешка e2–e4.', 'ход озвучивается');
+  await p.waitForFunction(() => document.querySelector('#sr').textContent.startsWith('Чёрные'), null, { timeout: 5000 }).catch(() => {});
+  check((await p.textContent('#sr')).startsWith('Чёрные:'), 'ответ компьютера тоже озвучивается');
+  check(await p.evaluate(() => document.activeElement.id) === 'play-board', 'фокус остаётся на доске');
+  // окно не выпускает фокус
+  await p.click('#btn-settings');
+  await p.waitForTimeout(100);
+  for (let i = 0; i < 8; i++) await p.keyboard.press('Tab');
+  check(await p.evaluate(() => !!document.activeElement.closest('.sheet')), 'Tab не уходит из открытого окна');
+  await p.keyboard.press('Escape');
+  await p.waitForTimeout(200);
+  check(await p.evaluate(() => document.activeElement.id) === 'btn-settings', 'после закрытия фокус возвращается на кнопку');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+}
+
+console.log('Задача решается кликами по доске');
+{
+  const p = await page(devices['iPhone 13'], KNOWN);
+  await p.goto(URL0 + '#/puzzle/mate1/1');
+  const sol = await p.evaluate(async () => (await import('./js/puzzles.js')).PUZZLE_SETS.find((s) => s.id === 'mate1').puzzles[0][2].split(' '));
+  await p.waitForTimeout(800); // первый ход соперника
+  const tap = (sq) => p.click(`#puzzle-board [aria-label^="${sq},"]`);
+  await tap(sol[1].slice(0, 2));
+  await tap(sol[1].slice(2, 4));
+  await p.waitForTimeout(200);
+  const fb = await p.textContent('#puzzle-feedback');
+  check(/Мат|Решено/.test(fb), `решение засчитано («${fb}»)`);
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+}
+
+console.log('Урок: «Заново» отменяет ответ соперника из прошлой попытки');
+{
+  const p = await page(devices['iPhone 13'], KNOWN);
+  // первый шаг-«линия» в уроках
+  await p.goto(URL0);
+  const found = await p.evaluate(async () => {
+    const { ALL_LESSONS } = await import('./js/lessons.js');
+    for (const l of ALL_LESSONS) {
+      const i = l.steps.findIndex((s) => s.goal === 'line' && s.line.length > 1);
+      if (i >= 0) return { id: l.id, i, move: l.steps[i].line[0].split('|')[0] };
+    }
+    return null;
+  });
+  await go(p, `#/lesson/${found.id}`);
+  for (let k = 0; k < found.i; k++) {
+    if (await visible(p, '#btn-next')) await p.click('#btn-next');
+    else { // предыдущий шаг надо решить — просто листаем через внутреннее состояние урока нельзя, поэтому пропускаем проверку
+      break;
+    }
+  }
+  const atStep = (await p.textContent('#lesson-step')).startsWith(`${found.i + 1}/`);
+  if (atStep) {
+    const fenBefore = await p.evaluate(() => [...document.querySelectorAll('#lesson-board [role=gridcell]')].map((c) => c.getAttribute('aria-label')).join());
+    await p.click(`#lesson-board [aria-label^="${found.move.slice(0, 2)},"]`);
+    await p.click(`#lesson-board [aria-label^="${found.move.slice(2, 4)},"]`);
+    await p.click('#btn-retry');
+    await p.waitForTimeout(900);
+    const fenAfter = await p.evaluate(() => [...document.querySelectorAll('#lesson-board [role=gridcell]')].map((c) => c.getAttribute('aria-label')).join());
+    check(fenBefore === fenAfter, `после «Заново» позиция исходная (${found.id}, шаг ${found.i + 1})`);
+  } else ok(`шаг ${found.i + 1} урока ${found.id} недоступен без решения предыдущих — проверка пропущена`);
+}
+
+console.log('Вёрстка: нет горизонтальной прокрутки');
+for (const [name, opts] of [['iPhone SE', devices['iPhone SE']], ['iPhone 13', devices['iPhone 13']], ['iPhone 13 боком', devices['iPhone 13 landscape']], ['десктоп', { viewport: { width: 1280, height: 800 } }]]) {
+  const p = await page(opts, KNOWN);
+  await p.goto(URL0);
+  const bad = [];
+  for (const h of ['#/welcome', '#/', '#/lessons', '#/lesson/board', '#/puzzles', '#/puzzle/random', '#/puzzle/fork', '#/play/new']) {
+    await go(p, h);
+    if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) bad.push(h);
+  }
+  check(!bad.length && !p.errors.length, `${name}${bad.length ? ': ' + bad.join(' ') : ''}${p.errors.length ? ' ' + p.errors.join('; ') : ''}`);
+}
+
+console.log('Офлайн');
+{
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(KNOWN);
+  const p = await ctx.newPage();
+  await p.goto(URL0);
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await p.reload();
+  await p.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 5000 }).catch(() => {});
+  await ctx.setOffline(true);
+  await p.goto(URL0 + '#/lessons').catch(() => {});
+  await p.reload().catch(() => {});
+  await p.waitForTimeout(300);
+  check(await visible(p, '#lessons'), 'без сети приложение открывается из кэша');
+  await ctx.close();
+}
+
+await browser.close();
+server.close();
+console.log(failures ? `\nОшибок: ${failures}` : '\nВсе UI-проверки пройдены');
+process.exit(failures ? 1 : 0);

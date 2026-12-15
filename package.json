@@ -2,6 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/run.js"
+    "test": "node test/run.js",
+    "test:ui": "node test/ui.js"
   }
 }

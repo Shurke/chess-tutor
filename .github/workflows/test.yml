@@ -13,3 +13,15 @@ jobs:
         with:
           node-version: 22
       - run: node test/run.js
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Playwright ставится только здесь, в репозиторий зависимости не попадают
+      - run: npm i --no-save playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: node test/ui.js
