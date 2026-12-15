@@ -7,6 +7,7 @@ import { SECTIONS } from '../js/lessons.js';
 import { PUZZLE_SETS, EXTRA_PUZZLES } from '../js/puzzles.js';
 import * as R from '../js/rating.js';
 import * as P from '../js/progress.js';
+import * as T from '../js/tablebase.js';
 
 let failures = 0;
 const fail = (msg) => { failures++; console.log(`  ✗ ${msg}`); };
@@ -139,6 +140,16 @@ function checkStep(s) {
       else return { errs, note: `${ms.length} подходящих ходов` };
       break;
     }
+    case 'play': {
+      const r = T.probe(st);
+      if (!r) { errs.push('материал не из эндшпильной базы (нужно K+Q/R/P против K)'); break; }
+      if (!['mate', 'promote', 'draw'].includes(s.win)) { errs.push(`неизвестная цель «${s.win}»`); break; }
+      if (s.win === 'promote' && !st.b.some((p) => p && p.toUpperCase() === 'P')) errs.push('нет пешки для превращения');
+      const mine = r.strong === st.turn;
+      if (s.win === 'draw' ? mine || r.win : !mine || !r.win) errs.push(`позиция ${r.win ? 'выиграна' : 'ничейная'} для ${r.strong}, цель «${s.win}» недостижима`);
+      else return { errs, note: r.win ? `мат через ${Math.ceil(r.plies / 2)} ход.` : 'ничья' };
+      break;
+    }
     default:
       errs.push(`неизвестный тип шага «${s.goal}»`);
   }
@@ -218,6 +229,43 @@ for (const set of PUZZLE_SETS) {
     else good++;
   }
   if (good === EXTRA_PUZZLES.length) ok(`extra: ${good} проверено`);
+}
+
+// ---------------- эндшпильная база ----------------
+// Оценка каждой позиции должна сходиться с оценками позиций после всех легальных ходов
+// (по генератору ходов chess.js): так проверяются и правила, и ретроанализ.
+console.log('\nэндшпильная база');
+{
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  for (const t of 'QRP') {
+    let n = 0, bad = 0;
+    while (n < 1500) {
+      const b = Array(64).fill(null);
+      const strong = rnd(2) ? 'w' : 'b';
+      const [k1, k2, x] = [rnd(64), rnd(64), rnd(64)];
+      if (new Set([k1, k2, x]).size < 3 || (t === 'P' && (x < 8 || x >= 56))) continue;
+      if (Math.abs((k1 >> 3) - (k2 >> 3)) <= 1 && Math.abs((k1 & 7) - (k2 & 7)) <= 1) continue;
+      b[k1] = strong === 'w' ? 'K' : 'k'; b[k2] = strong === 'w' ? 'k' : 'K'; b[x] = strong === 'w' ? t : t.toLowerCase();
+      const st = { b, turn: rnd(2) ? 'w' : 'b', castling: '-', ep: -1 };
+      if (C.inCheck(st, other(st.turn))) continue;
+      n++;
+      const r = T.probe(st);
+      const kids = C.legalMoves(st).map((m) => T.probe(C.makeMove(st, m))?.plies ?? -1);
+      let want;
+      if (!kids.length) want = C.inCheck(st) ? 0 : -1;
+      else if (st.turn === strong) { const w = kids.filter((v) => v >= 0); want = w.length ? Math.min(...w) + 1 : -1; }
+      else want = kids.some((v) => v < 0) ? -1 : Math.max(...kids) + 1;
+      if (r.plies !== want) { bad++; if (bad < 4) fail(`K${t}K ${C.toFEN(st)}: база ${r.plies}, по ходам ${want}`); }
+    }
+    if (!bad) ok(`K${t}K: ${n} случайных позиций согласованы`);
+  }
+  const longest = (fen) => T.probe(C.parseFEN(fen)).plies;
+  const kq = longest('8/8/8/3k4/8/8/4Q3/4K3 w - - 0 1');
+  const check = (cond, name) => (cond ? ok(name) : fail(name));
+  check(kq > 0 && kq <= 19, `KQK: мат не дальше 10 ходов (здесь ${Math.ceil(kq / 2)})`);
+  check(!T.probe(C.parseFEN('7k/8/6KP/8/8/8/8/8 w - - 0 1')).win, 'KPK: ладейная пешка против короля в углу — ничья');
+  check(T.probe(C.parseFEN('4k3/8/4K3/4P3/8/8/8/8 b - - 0 1')).win, 'KPK: король на 6-й перед пешкой — выигрыш');
 }
 
 // ---------------- рейтинг ----------------

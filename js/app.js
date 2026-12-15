@@ -433,7 +433,7 @@ function renderHome() {
   const total = ALL_LESSONS.length;
   const done = ALL_LESSONS.filter((l) => progress[l.id]).length;
   const nextL = nextLesson();
-  $('#lessons-sub').textContent = !done ? 'С нуля: доска, фигуры, правила'
+  $('#lessons-sub').textContent = !done ? `${total} ${plural(total, 'урок', 'урока', 'уроков')}: от правил до эндшпиля и стратегии`
     : `Пройдено ${done} из ${total}` + (nextL ? ` · дальше: ${nextL.title}` : ' · все пройдены');
   const pz = totalSolved();
   const due = dueIds().length;
@@ -557,7 +557,10 @@ $('#reset-progress').onclick = () => {
 };
 
 // ---------------- Урок ----------------
-const L = { lesson: null, i: 0, st: null, last: null, lineIdx: 0, stars: new Set(), solved: false, busy: false, timer: 0 };
+// timer/token: ответ соперника приходит с задержкой; при переходе на другой шаг он должен потеряться.
+// tb — оценка эндшпильной базой текущей позиции и всех ходов (для шагов «play»).
+const L = { lesson: null, i: 0, st: null, last: null, lineIdx: 0, stars: new Set(), solved: false, busy: false,
+  timer: 0, token: 0, tb: null, plays: 0 };
 const lessonBoard = new Board($('#lesson-board'), { onMove: onLessonMove });
 let squareMode = false;
 lessonBoard.opts.onSquare = null;
@@ -571,9 +574,16 @@ function openLesson(id) {
 
 function step() { return L.lesson.steps[L.i]; }
 
+function stopLessonTimers() {
+  clearTimeout(L.timer);
+  L.token++;
+}
+
 function startStep() {
   const s = step();
-  clearTimeout(L.timer); // ответ соперника из прошлой попытки не должен попасть в новую
+  stopLessonTimers();
+  L.tb = null;
+  L.plays = 0;
   L.st = C.parseFEN(s.fen);
   L.last = null;
   L.lineIdx = 0;
@@ -590,7 +600,25 @@ function startStep() {
   $('#btn-hint').hidden = L.solved;
   $('#btn-retry').hidden = L.solved;
   $('#btn-next').textContent = isLastStep() ? 'Завершить' : 'Дальше';
+  lessonBoard.flip = !!s.flip;
   drawLesson();
+  if (s.goal === 'play') analysePlay('');
+}
+
+// Шаг «play»: доиграть позицию против идеальной защиты (эндшпильная база в фоновом потоке).
+// Первая оценка строит таблицу, поэтому показываем, что готовимся.
+function analysePlay(text) {
+  const tok = L.token;
+  L.busy = true;
+  const slow = setTimeout(() => { if (tok === L.token) feedback('Готовлю позицию…'); }, 250);
+  E.tbAnalyse(L.st).then((tb) => {
+    clearTimeout(slow);
+    if (tok !== L.token) return;
+    L.tb = tb;
+    L.busy = false;
+    feedback(text, text ? 'ok' : '');
+    drawLesson();
+  });
 }
 
 const isLastStep = () => L.i === L.lesson.steps.length - 1;
@@ -691,7 +719,67 @@ function onLessonMove(m) {
       if (s.test(m, before, after)) { applyLesson(m); solved(); }
       else wrong(s.wrong);
       break;
+    case 'play':
+      onPlayStepMove(s, m, after, u);
+      break;
   }
+}
+
+const twoKings = (st) => st.b.filter(Boolean).length === 2;
+// Король защищающейся стороны встал на пути пешки, впереди неё: блокада, пешке не пройти.
+function blockade(st, me) {
+  const k = st.b.indexOf(me === 'w' ? 'K' : 'k');
+  const p = st.b.indexOf(me === 'w' ? 'p' : 'P');
+  if (k < 0 || p < 0 || (k & 7) !== (p & 7)) return false;
+  return me === 'w' ? k > p : k < p; // чёрная пешка идёт вниз (к большим индексам), белая — вверх
+}
+
+function onPlayStepMove(s, m, after, u) {
+  const r = L.tb?.moves.find(([x]) => x === u)?.[1];
+  if (!r) return;
+  const strong = L.tb.now.strong === L.st.turn; // ученик играет на выигрыш или защищается
+  if (strong ? !r.win : r.win) {
+    let msg = s.wrong || (strong ? 'После этого хода выигрыша уже нет: соперник удержит ничью.' : 'После этого хода пешка пройдёт в ферзи.');
+    if (strong && r.end === 'stalemate') msg = 'Пат! У соперника нет ходов, а шаха нет — это ничья.';
+    else if (strong && C.legalMoves(after).some((x) => x.captured)) msg = 'Так фигуру съедят — и мат ставить будет нечем.';
+    else if (strong && m.promo && 'BN'.includes(m.promo.toUpperCase())) msg = 'Слоном или конём мат не поставить. Превращай в ферзя!';
+    return wrong(msg);
+  }
+  applyLesson(m);
+  L.plays++;
+  const me = L.st.turn === 'w' ? 'b' : 'w'; // ход уже сделан: очередь соперника
+  const done = s.win === 'mate' ? C.status(after) === 'mate'
+    : s.win === 'promote' ? !!m.promo
+    : twoKings(after) || C.status(after) === 'stalemate' || blockade(after, me);
+  if (done) {
+    solved();
+    if (s.win === 'mate') feedback('Мат!', 'ok');
+    else if (s.win === 'promote') feedback('Пешка стала ферзём — дальше мат дело техники!', 'ok');
+    else feedback(twoKings(after) ? 'Пешка поймана — ничья!' : C.status(after) === 'stalemate' ? 'Пат — ничья!' : 'Король встал перед пешкой — ей не пройти. Ничья!', 'ok');
+    return;
+  }
+  if (L.plays >= 50 && s.win === 'draw') {
+    solved();
+    feedback('50 ходов — а пешка так и не прошла. Ничья!', 'ok');
+    return;
+  }
+  if (L.plays >= 50) {
+    feedback('Ходов слишком много: по правилу 50 ходов это уже ничья. Попробуй действовать быстрее — нажми «Заново».', 'bad');
+    L.busy = true;
+    drawLesson();
+    return;
+  }
+  feedback('Ответ соперника…', 'ok');
+  L.busy = true;
+  drawLesson();
+  const tok = L.token;
+  L.timer = setTimeout(async () => {
+    const reply = await E.tbReply(L.st);
+    if (tok !== L.token || !reply) return;
+    applyLesson(reply);
+    drawLesson();
+    analysePlay('Твой ход.');
+  }, 450);
 }
 
 function showHint() {
@@ -705,6 +793,13 @@ function showHint() {
   if (s.goal === 'test') {
     const m = C.legalMoves(L.st).find((mv) => s.test(mv, L.st, C.makeMove(L.st, mv)));
     if (m) from = C.sqName(m.from);
+  }
+  if (s.goal === 'play' && L.tb) {
+    // Сильной стороне — самый быстрый выигрыш, слабой — любой ход, сохраняющий ничью
+    const strong = L.tb.now.strong === L.st.turn;
+    const good = L.tb.moves.filter(([, r]) => (strong ? r.win : !r.win));
+    good.sort((a, b) => (strong ? a[1].plies - b[1].plies : 0));
+    if (good.length) from = good[0][0].slice(0, 2);
   }
   if (s.goal === 'square') {
     feedback(`Буква — вертикаль, цифра — горизонталь. Ищи «${s.squares[0][0]}» внизу и «${s.squares[0][1]}» слева.`);
@@ -2157,7 +2252,7 @@ function route() {
   $('#sheet').hidden = true; $('#sheet').classList.remove('open', 'closing');
   if (!$('#modal').hidden && modalKey) modalKey({ key: 'Escape', target: document.body });
   if (page !== 'play') { clearTimeout(compTimer); G.thinking = false; }
-  if (page !== 'lesson') clearTimeout(L.timer);
+  if (page !== 'lesson') stopLessonTimers();
   if (page !== 'puzzle') clearTimeout(Z.timer);
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
   else if (page === 'lessons') { $('#lessons').hidden = false; renderLessons(); }
