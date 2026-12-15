@@ -9,18 +9,20 @@ import * as E from './engine.js';
 import * as P from './progress.js';
 
 const $ = (s) => document.querySelector(s);
+// Чтение сохранённого: повреждённая запись (или запрет хранилища) не должна ронять приложение при запуске.
+const load = (key, def) => { try { return JSON.parse(localStorage.getItem(key)) ?? def; } catch { return def; } };
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const VS15 = '︎'; // просим iOS рисовать символ, а не эмодзи
 
 // ---------------- Прогресс ----------------
 const PKEY = 'chess-tutor-progress';
-let progress = JSON.parse(localStorage.getItem(PKEY) || '{}');
+let progress = load(PKEY, {});
 const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
 // Цель дня, серия, история рейтинга, темы, достижения (js/progress.js)
 let act = P.load(localStorage.getItem(P.KEY));
 const saveAct = () => localStorage.setItem(P.KEY, JSON.stringify(act));
 const OKEY = 'chess-tutor-open-sections';
-let openSections = JSON.parse(localStorage.getItem(OKEY) || '{}');
+let openSections = load(OKEY, {});
 
 // ---------------- Модальное окно ----------------
 // Открывается в тот же кадр (анимация через @keyframes, без ожидания requestAnimationFrame).
@@ -106,13 +108,36 @@ class Board {
     // кэш последнего состояния каждой клетки: DOM трогаем только там, где что-то поменялось
     this.cls = new Array(64).fill('');
     this.html = new Array(64).fill(null);
+    this.lab = new Array(64).fill(null);
+    // Клавиатура и экранный диктор: доска — один элемент в порядке Tab, стрелки водят курсор по клеткам,
+    // Enter/пробел — «коснуться» клетки. Название клетки и фигуры читается через aria-activedescendant.
+    this.kbd = !opts.silent;
+    this.cur = null;
+    if (this.kbd) {
+      el.tabIndex = 0;
+      el.setAttribute('role', 'grid');
+      el.setAttribute('aria-roledescription', 'шахматная доска');
+      el.setAttribute('aria-label', 'Доска. Стрелки выбирают клетку, Enter или пробел — взять фигуру и поставить её');
+      el.addEventListener('keydown', (e) => this.key(e));
+      // Курсор показываем, только если на доску пришли с клавиатуры: щелчок мышью оставляет стрелки
+      // за просмотром ходов. Нажатие стрелки на доске включает клавиатурный режим в любом случае.
+      el.addEventListener('pointerdown', () => { this.ptrAt = performance.now(); this.setKbd(false); }, true);
+      el.addEventListener('focus', () => { if (performance.now() - (this.ptrAt || -1e9) > 600) this.setKbd(true); });
+      el.addEventListener('blur', () => this.setKbd(false));
+    }
     for (let k = 0; k < 64; k++) {
       const d = document.createElement('div');
+      if (this.kbd) {
+        // строки таблицы для диктора; display: contents — на раскладку доски не влияют
+        if (k % 8 === 0) { this.row = document.createElement('div'); this.row.setAttribute('role', 'row'); this.row.className = 'brow'; el.append(this.row); }
+        d.id = `${el.id}-${k}`;
+        d.setAttribute('role', 'gridcell');
+      }
       d.addEventListener('click', () => {
         if (this.dropped) { this.dropped = false; return; }
         this.tap(this.flip ? 63 - k : k);
       });
-      el.append(d);
+      (this.kbd ? this.row : el).append(d);
       this.cells.push(d);
     }
     el.addEventListener('pointerdown', (e) => this.down(e));
@@ -124,7 +149,10 @@ class Board {
   set(st, extra = {}) {
     const last = extra.last ?? null;
     // звук — только когда на доске появился новый ход (не при каждой перерисовке)
-    if (last && last !== this.last && this.st && !this.opts.silent) S.play(last.captured ? 'capture' : st && C.inCheck(st) ? 'check' : 'move');
+    if (last && last !== this.last && this.st && !this.opts.silent) {
+      S.play(last.captured ? 'capture' : st && C.inCheck(st) ? 'check' : 'move');
+      announce(moveSpeech(last, st));
+    }
     this.st = st;
     this.last = last;
     this.stars = extra.stars ?? new Set();
@@ -293,6 +321,7 @@ class Board {
       const cls = ['sq', (r + f) % 2 ? 'd' : 'l'];
       if (this.last && (this.last.from === i || this.last.to === i)) cls.push('last');
       if (this.sel === i) cls.push('sel');
+      if (this.cur === i) cls.push('cur');
       if (i === checkSq) cls.push('check');
       if (this.marks[i]) cls.push(this.marks[i]);
       const p = st?.b[i];
@@ -309,15 +338,101 @@ class Board {
       if (bottom && this.opts.coords !== false) html += `<span class="coord f">${'abcdefgh'[f]}</span>`;
       if (left && this.opts.coords !== false) html += `<span class="coord r">${8 - r}</span>`;
       if (this.html[k] !== html) { cell.innerHTML = html; this.html[k] = html; }
+      if (this.kbd) {
+        const lab = squareLabel(i, p, this.sel === i, targets.has(i), this.stars.has(C.sqName(i)), this.marks[i]);
+        if (this.lab[k] !== lab) { cell.setAttribute('aria-label', lab); this.lab[k] = lab; }
+      }
     }
   }
+
+  // Курсор клавиатуры: dx/dy — в экранных направлениях (с учётом разворота доски)
+  moveCursor(dx, dy) {
+    let i = this.cur;
+    if (i === null) {
+      // старт: выбранная фигура, последний ход, свой король или любая своя фигура
+      const b = this.st?.b || [];
+      let own = b.indexOf(this.st?.turn === 'w' ? 'K' : 'k');
+      if (own < 0) own = b.findIndex((p) => p && C.colorOf(p) === this.st.turn);
+      i = this.sel ?? this.last?.to ?? (own >= 0 ? own : this.flip ? 7 : 56);
+    }
+    let k = this.flip ? 63 - i : i;
+    const r = Math.max(0, Math.min(7, (k >> 3) + dy)), f = Math.max(0, Math.min(7, (k & 7) + dx));
+    k = r * 8 + f;
+    this.cur = this.flip ? 63 - k : k;
+    this.el.setAttribute('aria-activedescendant', this.cells[k].id);
+    this.render();
+  }
+
+  setKbd(on) {
+    this.kmode = on;
+    this.el.classList.toggle('kbd', on);
+    if (on && this.cur === null) this.moveCursor(0, 0);
+  }
+
+  key(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!this.kmode) {
+      // после щелчка мышью ← → и Enter работают как раньше (ходы, «Дальше»); ↑ ↓ включают курсор на доске
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      this.setKbd(true);
+      e.preventDefault(); e.stopPropagation();
+      return;
+    }
+    if (dir) this.moveCursor(...dir);
+    else if ((e.key === 'Enter' || e.key === ' ') && this.cur !== null) this.tap(this.cur);
+    else if (e.key === 'Escape' && this.sel !== null) { this.sel = null; this.render(); }
+    else return;
+    e.preventDefault();
+    e.stopPropagation(); // стрелки и Enter на доске не должны листать ходы или переходить дальше
+  }
+}
+
+// ---------------- Экранный диктор ----------------
+// Ходы и смена позиции озвучиваются через скрытую «живую» область (VoiceOver, TalkBack, NVDA).
+const PIECE_NAME = { k: 'король', q: 'ферзь', r: 'ладья', b: 'слон', n: 'конь', p: 'пешка' };
+const PIECE_ACC_L = { q: 'ферзя', r: 'ладью', b: 'слона', n: 'коня', p: 'пешку' };
+const FEM = { r: true, p: true };
+function squareLabel(i, p, sel, target, star, mark) {
+  let t = C.sqName(i);
+  if (p) {
+    const k = p.toLowerCase(), w = C.colorOf(p) === 'w';
+    t += `, ${FEM[k] ? (w ? 'белая' : 'чёрная') : (w ? 'белый' : 'чёрный')} ${PIECE_NAME[k]}`;
+  } else t += ', пусто';
+  if (star) t += ', звёздочка';
+  if (sel) t += ', выбрана';
+  if (target) t += p ? ', можно взять' : ', можно пойти';
+  if (mark === 'hintsq' || mark === 'hintfrom') t += ', подсказка';
+  if (mark === 'threat') t += ', угроза';
+  return t;
+}
+function moveSpeech(m, st) {
+  const who = C.colorOf(m.piece) === 'w' ? 'Белые' : 'Чёрные';
+  let t;
+  if (m.castle) t = `рокировка в ${m.castle === 'K' ? 'короткую' : 'длинную'} сторону`;
+  else {
+    t = `${PIECE_NAME[m.piece.toLowerCase()]} ${C.sqName(m.from)}–${C.sqName(m.to)}`;
+    if (m.captured) t += `, берёт ${PIECE_ACC_L[m.captured.toLowerCase()] || 'фигуру'}`;
+    if (m.promo) t += `, превращается в ${PIECE_ACC_L[m.promo.toLowerCase()]}`;
+  }
+  const s = st ? C.status(st) : 'play';
+  return `${who}: ${t}${s === 'mate' ? '. Мат' : s === 'check' ? '. Шах' : s === 'stalemate' ? '. Пат' : ''}.`;
+}
+let srTimer = 0;
+function announce(text) {
+  const el = $('#sr');
+  if (!el || !text) return;
+  // очищаем и пишем заново: одинаковый текст подряд тоже будет прочитан
+  el.textContent = '';
+  clearTimeout(srTimer);
+  srTimer = setTimeout(() => { el.textContent = text; }, 30);
 }
 
 // ---------------- Главная ----------------
 function renderHome() {
   const total = ALL_LESSONS.length;
   const done = ALL_LESSONS.filter((l) => progress[l.id]).length;
-  const nextL = ALL_LESSONS.find((l) => !progress[l.id]);
+  const nextL = nextLesson();
   $('#lessons-sub').textContent = !done ? 'С нуля: доска, фигуры, правила'
     : `Пройдено ${done} из ${total}` + (nextL ? ` · дальше: ${nextL.title}` : ' · все пройдены');
   const pz = totalSolved();
@@ -330,6 +445,7 @@ function renderHome() {
   renderHero(live, nextL, due);
   renderStats(done, total);
   renderToday();
+  renderInstall();
   $('#play-head').textContent = live ? 'Продолжить партию' : 'Сыграть с компьютером';
   $('#play-sub').textContent = live
     ? `${LEVELS[G.level].name} соперник · ход ${Math.floor(G.moves.length / 2) + 1}`
@@ -352,7 +468,7 @@ function renderHero(live, nextL, due) {
     st = C.parseFEN(puzzleAt(set, k).fen);
   } else if (nextL) {
     const sec = SECTIONS.find((x) => x.lessons.includes(nextL));
-    h = `#/lesson/${nextL.id}`; kicker = progress[ALL_LESSONS[0].id] ? 'Следующий урок' : 'Начни отсюда'; title = nextL.title; go = 'Начать урок';
+    h = `#/lesson/${nextL.id}`; kicker = Object.keys(progress).length ? 'Следующий урок' : 'Начни отсюда'; title = nextL.title; go = 'Начать урок';
     sub = `${sec.title} · ${nextL.steps.length} ${plural(nextL.steps.length, 'шаг', 'шага', 'шагов')}`;
     st = C.parseFEN(nextL.steps.find((x) => x.goal !== 'read')?.fen || nextL.steps[0].fen);
   } else {
@@ -388,7 +504,8 @@ function renderLessons() {
   const done = ALL_LESSONS.filter((l) => progress[l.id]).length;
   $('#progress-count').textContent = `${done}/${total}`;
   $('#progress-bar').style.width = `${(done / total) * 100}%`;
-  const nextIdx = SECTIONS.findIndex((s) => s.lessons.some((l) => !progress[l.id]));
+  const nl = nextLesson();
+  const nextIdx = SECTIONS.findIndex((s) => s.lessons.includes(nl));
   $('#sections').innerHTML = SECTIONS.map((s, si) => {
     const sd = s.lessons.filter((l) => progress[l.id]).length;
     const open = s.title in openSections ? openSections[s.title] : si === nextIdx;
@@ -440,7 +557,7 @@ $('#reset-progress').onclick = () => {
 };
 
 // ---------------- Урок ----------------
-const L = { lesson: null, i: 0, st: null, last: null, lineIdx: 0, stars: new Set(), solved: false, busy: false };
+const L = { lesson: null, i: 0, st: null, last: null, lineIdx: 0, stars: new Set(), solved: false, busy: false, timer: 0 };
 const lessonBoard = new Board($('#lesson-board'), { onMove: onLessonMove });
 let squareMode = false;
 lessonBoard.opts.onSquare = null;
@@ -456,6 +573,7 @@ function step() { return L.lesson.steps[L.i]; }
 
 function startStep() {
   const s = step();
+  clearTimeout(L.timer); // ответ соперника из прошлой попытки не должен попасть в новую
   L.st = C.parseFEN(s.fen);
   L.last = null;
   L.lineIdx = 0;
@@ -555,7 +673,7 @@ function onLessonMove(m) {
       feedback('Хорошо! Ответ соперника…', 'ok');
       L.busy = true;
       drawLesson();
-      setTimeout(() => {
+      L.timer = setTimeout(() => {
         const reply = C.legalMoves(L.st).find((mv) => matches(C.uci(mv), s.line[L.lineIdx]));
         if (reply) { applyLesson(reply); L.lineIdx++; }
         L.busy = false;
@@ -605,6 +723,7 @@ $('#btn-next').onclick = () => {
   progress[L.lesson.id] = true;
   saveProgress();
   track('lesson');
+  persistStorage();
   renderSide();
   const idx = ALL_LESSONS.indexOf(L.lesson);
   const next = ALL_LESSONS[idx + 1];
@@ -629,9 +748,9 @@ const LEVELS = [
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const G = { moves: [], states: [], level: 1, human: 'w', thinking: false, resigned: false, recorded: false, hint: null };
 const playBoard = new Board($('#play-board'), { onMove: onPlayMove });
-let settings = { color: 'w', level: 1, ...JSON.parse(localStorage.getItem(SKEY) || '{}') };
+let settings = { color: 'w', level: 1, ...load(SKEY, {}) };
 const saveSettings = () => localStorage.setItem(SKEY, JSON.stringify(settings));
-let stats = JSON.parse(localStorage.getItem(STKEY) || '{}');
+let stats = load(STKEY, {});
 
 function saveGame() {
   localStorage.setItem(GKEY, JSON.stringify({
@@ -643,7 +762,7 @@ function loadGame() {
   try {
     const d = JSON.parse(localStorage.getItem(GKEY));
     if (!d) return false;
-    G.level = d.level; G.human = d.human; G.resigned = !!d.resigned; G.recorded = !!d.recorded;
+    G.level = LEVELS[d.level] ? d.level : 1; G.human = d.human === 'b' ? 'b' : 'w'; G.resigned = !!d.resigned; G.recorded = !!d.recorded;
     resetGame();
     for (const u of d.moves) {
       const st = G.states.at(-1);
@@ -960,6 +1079,8 @@ function openSheet(html, actions = {}, kind = '') {
   clearTimeout(sheetTimer);
   back.dataset.kind = kind;
   $('#sheet-body').innerHTML = html;
+  $('.sheet').setAttribute('aria-label', $('#sheet-body').querySelector('h3, b')?.textContent || 'Окно');
+  sheetBack = sheetBack && !back.hidden ? sheetBack : document.activeElement;
   $('#sheet-body').onclick = (e) => {
     const b = e.target.closest('[data-act]');
     if (b && actions[b.dataset.act]) actions[b.dataset.act](b);
@@ -977,7 +1098,10 @@ function closeSheet() {
   $('.sheet').style.transform = '';
   clearTimeout(sheetTimer);
   sheetTimer = setTimeout(() => { back.hidden = true; back.classList.remove('closing'); }, 140);
+  if (sheetBack?.isConnected && !sheetBack.closest('[hidden]')) sheetBack.focus({ preventScroll: true });
+  sheetBack = null;
 }
+let sheetBack = null; // куда вернуть фокус после закрытия листа
 const dismissSheet = () => (sheetOnClose ? sheetOnClose() : closeSheet());
 $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') dismissSheet(); });
 
@@ -1009,6 +1133,16 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') dism
 
 // Клавиатура для диалогов: Esc/Enter в модальном окне, Esc закрывает лист
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') {
+    // фокус не уходит из открытого окна под ним (как в нативных диалогах)
+    const box = !$('#modal').hidden ? $('.modal-box') : !$('#sheet').hidden ? $('.sheet') : null;
+    const f = box ? [...box.querySelectorAll('button, input, a[href], [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent) : [];
+    if (f.length) {
+      const i = f.indexOf(document.activeElement);
+      if (e.shiftKey ? i <= 0 : i === f.length - 1 || i < 0) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+    }
+    return;
+  }
   if (!$('#modal').hidden) { if (modalKey?.(e)) e.preventDefault(); return; }
   const typing = e.target.closest?.('input, textarea, [contenteditable]');
   if (((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing)) {
@@ -1045,6 +1179,7 @@ const SHORTCUTS = {
     KeyW: () => pickColor('w'), KeyB: () => pickColor('b'), KeyR: () => pickColor('r'), Enter: () => clickIf('#btn-start'),
   },
   home: { KeyS: () => { location.hash = '#/progress'; }, KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; } },
+  welcome: { Digit1: () => pickPlacement(0), Digit2: () => pickPlacement(1), Digit3: () => pickPlacement(2), Digit4: () => pickPlacement(3), Enter: () => clickIf('#welcome-go') },
 };
 function pickLevel(k) { settings.level = k; saveSettings(); renderSetup(); }
 function pickColor(c) { settings.color = c; saveSettings(); renderSetup(); }
@@ -1054,6 +1189,7 @@ const KEYS = [
   ['Главная', [['S', 'Прогресс'], ['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия']]],
   ['Урок и задача', [['H', 'Подсказка'], ['R', 'Заново'], ['Enter', 'Дальше'], ['N', 'Следующая задача / пропустить']]],
   ['Партия', [['U / Backspace / ⌘Z', 'Ход назад'], ['H', 'Подсказка'], ['← →', 'Просмотр ходов'], [',', 'Настройки'], ['N', 'Новая партия']]],
+  ['Доска', [['Tab', 'Перейти к доске'], ['↑ ↓ ← →', 'Выбрать клетку'], ['Enter / Пробел', 'Взять фигуру и поставить её'], ['Esc', 'Отменить выбор фигуры']]],
   ['Новая партия', [['W / B / R', 'Белые / чёрные / случайно'], ['1 2 3', 'Уровень соперника'], ['Enter', 'Начать']]],
 ];
 function showKeys() {
@@ -1194,7 +1330,7 @@ function openPlay() {
 // ---------------- Задачи и этюды ----------------
 // Прогресс: { [id задачи]: 1 — решена с первой попытки, 2 — решена с ошибками или подсказкой }
 const ZKEY = 'chess-tutor-puzzles';
-let solvedPz = JSON.parse(localStorage.getItem(ZKEY) || '{}');
+let solvedPz = load(ZKEY, {});
 const savePz = () => localStorage.setItem(ZKEY, JSON.stringify(solvedPz));
 
 // Задачи Lichess хранятся массивами, этюды — объектами; приводим к одному виду.
@@ -1217,7 +1353,7 @@ const PZ_INDEX = new Map([...PUZZLE_SETS, EXTRA_SET].flatMap((set) => set.puzzle
 // Каждое чистое решение отодвигает следующее повторение (3, затем 7 дней); после третьего — задача выучена.
 const RKEY = 'chess-tutor-review';
 const INTERVALS = [1, 3, 7];
-let review = JSON.parse(localStorage.getItem(RKEY) || 'null');
+let review = load(RKEY, null);
 const saveReview = () => localStorage.setItem(RKEY, JSON.stringify(review));
 if (!review) {
   // Первый запуск раздела: задачи, уже решённые с ошибками, — сразу к повторению.
@@ -1272,7 +1408,7 @@ function renderReviewCard() {
 // сохраняются, чтобы перезагрузка или «Заново» не давали сменить задачу или стереть ошибки.
 const AKEY = 'chess-tutor-rating';
 const freshRating = () => ({ ...R.START, at: 0, n: 0, streak: 0, cap: 0, last: null, recent: [], cur: null, stat: null });
-let rating = { ...freshRating(), ...JSON.parse(localStorage.getItem(AKEY) || '{}') };
+let rating = { ...freshRating(), ...load(AKEY, {}) };
 const saveRating = () => localStorage.setItem(AKEY, JSON.stringify(rating));
 const ratingText = () => `${rating.r}`;
 // Пока рейтинг не устоялся, честно говорим, сколько задач осталось до точной оценки.
@@ -1470,6 +1606,7 @@ function pzSolved() {
   const prev = solvedPz[Z.p.id];
   solvedPz[Z.p.id] = prev === 1 || Z.clean ? 1 : 2;
   savePz();
+  persistStorage();
   recordReview(Z.p.id, Z.clean);
   const d = rateRandom(true);
   pzAttempt(true);
@@ -1885,6 +2022,7 @@ const palette = createPalette({
     out.push({ group: 'Действия', title: S.soundOn() ? 'Выключить звуки' : 'Включить звуки', icon: icon(S.soundOn() ? 'mute' : 'sound'), keywords: 'звук громкость', run: toggleSound });
     out.push({ group: 'Действия', title: 'Горячие клавиши', icon: icon('keyboard'), hint: '?', keywords: 'клавиатура', run: showKeys });
     A('Главная', 'home', '#/');
+    A('Подобрать уровень заново', 'target', '#/welcome', '', 'знакомство начало новичок уровень');
     A('Прогресс', 'chart', '#/progress', P.streak(act).n ? `серия ${P.streak(act).n}` : '', 'статистика достижения серия цель рейтинг');
     out.push({ group: 'Действия', title: 'Сохранить прогресс в файл', icon: icon('download'), keywords: 'резервная копия экспорт бэкап', run: exportProgress });
     out.push({ group: 'Действия', title: 'Загрузить прогресс из файла', icon: icon('upload'), keywords: 'резервная копия импорт восстановить', run: () => $('#import-file').click() });
@@ -1903,9 +2041,111 @@ $('#side-search').onclick = () => palette.open();
 $('#home-search').onclick = () => palette.open();
 if (!/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelectorAll('.kbd-mod').forEach((k) => { k.textContent = 'Ctrl K'; });
 
+// ---------------- Первый запуск ----------------
+// Короткая расстановка по уровню: ученик выбирает, как играет сейчас, и сразу попадает туда, где ему
+// интересно. Пропущенные основы не отмечаются пройденными — их всегда можно открыть в «Уроках».
+const PROFILE = 'chess-tutor-profile';
+let profile = load(PROFILE, null);
+const PLACEMENT = [
+  { name: 'Только начинаю', text: 'Пока не знаю, как ходят фигуры', from: 'board', rating: 600, play: 0 },
+  { name: 'Знаю, как ходят фигуры', text: 'Путаюсь в шахе, мате и рокировке', from: 'check', rating: 750, play: 0 },
+  { name: 'Играю иногда', text: 'Правила знаю, но часто теряю фигуры', from: 'value', rating: 950, play: 1 },
+  { name: 'Играю уверенно', text: 'Знаю вилки и связки, хочу практики', from: 'fork', rating: 1250, play: 2, puzzles: true },
+];
+let placement = null;
+// Приветствие — только совсем новому ученику; у кого уже есть прогресс, его не видят.
+const needsWelcome = () => !profile && !Object.keys(progress).length && !rating.n && !Object.keys(solvedPz).length && !localStorage.getItem(GKEY);
+const lessonById = (id) => ALL_LESSONS.find((l) => l.id === id);
+function nextLesson() {
+  const undone = (l) => !progress[l.id];
+  const from = ALL_LESSONS.indexOf(lessonById(profile?.from));
+  return (from > 0 && ALL_LESSONS.slice(from).find(undone)) || ALL_LESSONS.find(undone);
+}
+function renderWelcome() {
+  $('#welcome-pick').innerHTML = PLACEMENT.map((o, k) => `
+    <button data-k="${k}" role="radio" aria-checked="${k === placement}" class="level-card ${k === placement ? 'on' : ''}">
+      <span class="lv-dots four" aria-hidden="true">${'<i></i>'.repeat(k + 1)}</span>
+      <span class="lv-text"><b>${o.name}</b><small>${o.text}</small></span>
+      <span class="radio"></span>
+    </button>`).join('');
+  const o = PLACEMENT[placement];
+  const go = $('#welcome-go');
+  go.disabled = !o;
+  go.textContent = !o ? 'Выбери вариант' : o.puzzles ? 'Решать задачи своего уровня' : `Начать с урока «${lessonById(o.from).title}»`;
+  $('#welcome-note').textContent = !o ? ''
+    : placement === 0 ? 'Начнём с доски и фигур. Каждый урок — несколько коротких шагов прямо на доске.'
+      : o.puzzles ? 'Сложность задач подстроится под тебя за первые несколько решений. Уроки по тактике и эндшпилю тоже ждут.'
+        : 'Основы, которые ты уже знаешь, останутся открытыми в разделе «Уроки» — к ним можно вернуться в любой момент.';
+}
+function pickPlacement(k) { placement = k; haptic(); renderWelcome(); }
+$('#welcome-pick').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) pickPlacement(+b.dataset.k); };
+$('#welcome-pick').onkeydown = (e) => {
+  // стрелки внутри группы выбора, как у обычных радиокнопок
+  const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+  if (!d) return;
+  e.preventDefault(); e.stopPropagation();
+  pickPlacement(((placement ?? -1) + d + PLACEMENT.length) % PLACEMENT.length);
+  $(`#welcome-pick [data-k="${placement}"]`).focus();
+};
+$('#welcome-go').onclick = () => {
+  const o = PLACEMENT[placement];
+  if (!o) return;
+  profile = { level: placement, from: o.from, at: Date.now() };
+  localStorage.setItem(PROFILE, JSON.stringify(profile));
+  if (!rating.n) { rating.r = o.rating; saveRating(); } // стартовая оценка; неопределённость остаётся большой
+  settings.level = o.play; saveSettings();
+  location.hash = o.puzzles ? '#/puzzle/random' : `#/lesson/${o.from}`;
+};
+$('#welcome-skip').onclick = () => {
+  profile = { level: null, at: Date.now() };
+  localStorage.setItem(PROFILE, JSON.stringify(profile));
+  location.hash = '#/';
+  if (location.hash === '#/') route();
+};
+
+// ---------------- Установка и надёжное хранение ----------------
+// Safari стирает данные сайтов, которые не открывали неделю; у приложения на экране «Домой» такого нет.
+// Поэтому после первых успехов мягко подсказываем установку и просим браузер не чистить хранилище.
+const IKEY = 'chess-tutor-install-hidden';
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if (!$('#home').hidden) renderInstall(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; renderInstall(); });
+const engaged = () => Object.keys(progress).length >= 1 || rating.n >= 3 || Object.values(stats).length > 0;
+function renderInstall() {
+  const box = $('#install-card');
+  const show = !standalone() && !localStorage.getItem(IKEY) && engaged() && (isIOS || installPrompt);
+  if (!show) { box.textContent = ''; return; }
+  const ipad = /iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && navigator.platform === 'MacIntel';
+  box.innerHTML = `
+    <div class="note-card" role="region" aria-label="Установка">
+      <span class="play-icon">${icon(isIOS ? 'share' : 'download')}</span>
+      <span>
+        <b>${isIOS ? `Добавь учебник на экран «Домой»` : 'Установи учебник как приложение'}</b>
+        <p>${isIOS
+          ? `Нажми ${icon('share', 'inline')} «Поделиться» ${ipad ? 'вверху' : 'внизу'} Safari, затем «На экран „Домой“». Прогресс сохранится надёжнее, а учебник откроется в один тап, даже без интернета.`
+          : 'Откроется в своём окне в один клик и будет работать без интернета.'}</p>
+        ${installPrompt ? '<button class="btn primary note-act" id="install-go">Установить</button>' : ''}
+      </span>
+      <button class="icon-btn" id="install-hide" aria-label="Скрыть подсказку">${icon('x')}</button>
+    </div>`;
+  $('#install-hide').onclick = () => { localStorage.setItem(IKEY, '1'); renderInstall(); };
+  const b = $('#install-go');
+  if (b) b.onclick = async () => { const p = installPrompt; installPrompt = null; p.prompt(); await p.userChoice.catch(() => {}); renderInstall(); };
+}
+let persistAsked = false;
+function persistStorage() {
+  // Firefox на это спрашивает разрешение — там не беспокоим; Chrome и Safari решают сами, без окна.
+  if (persistAsked || !navigator.storage?.persist || /Firefox/.test(navigator.userAgent)) return;
+  persistAsked = true;
+  navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {});
+}
+if (standalone() || engaged()) persistStorage();
+
 // ---------------- Навигация ----------------
 // Глубина экрана: при возврате «наверх» анимация идёт в обратную сторону
-const DEPTH = { '': 0, progress: 1, lessons: 1, puzzles: 1, play: 1, lesson: 2, puzzle: 2 };
+const DEPTH = { '': 0, welcome: 0, progress: 1, lessons: 1, puzzles: 1, play: 1, lesson: 2, puzzle: 2 };
 let lastDepth = 0;
 function route() {
   const h = location.hash || '#/';
@@ -1917,6 +2157,8 @@ function route() {
   $('#sheet').hidden = true; $('#sheet').classList.remove('open', 'closing');
   if (!$('#modal').hidden && modalKey) modalKey({ key: 'Escape', target: document.body });
   if (page !== 'play') { clearTimeout(compTimer); G.thinking = false; }
+  if (page !== 'lesson') clearTimeout(L.timer);
+  if (page !== 'puzzle') clearTimeout(Z.timer);
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
   else if (page === 'lessons') { $('#lessons').hidden = false; renderLessons(); }
   else if (page === 'progress') { $('#progress').hidden = false; renderProgress(); }
@@ -1928,8 +2170,9 @@ function route() {
   }
   else if (page === 'puzzles') { $('#puzzles').hidden = false; renderPuzzleList(); }
   else if (page === 'puzzle') { $('#puzzle').hidden = false; openPuzzle(id, h.split('/')[3] ? +h.split('/')[3] - 1 : undefined); }
+  else if (page === 'welcome' || needsWelcome()) { $('#welcome').hidden = false; renderWelcome(); }
   else { $('#home').hidden = false; renderHome(); }
-  document.body.dataset.nav = page === 'lesson' ? 'lessons' : page === 'puzzle' ? (id === 'random' ? 'random' : 'puzzles') : page || 'home';
+  document.body.dataset.nav = !$('#welcome').hidden ? 'welcome' : page === 'lesson' ? 'lessons' : page === 'puzzle' ? (id === 'random' ? 'random' : 'puzzles') : page || 'home';
   renderSide();
   window.scrollTo(0, 0);
   $('#main').scrollTop = 0;

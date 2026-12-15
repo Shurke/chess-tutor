@@ -8,7 +8,7 @@
   --card-2: #f8f6f1;
   --ink: #1d2721;
   --ink-2: #3a4540;
-  --muted: #6b7470;
+  --muted: #5e6762; /* 4.5:1 и выше на всех светлых фонах (WCAG AA) */
   --accent: #2f7d55;
   --accent-hi: #3a9165;
   --accent-lo: #266a47;
@@ -174,6 +174,7 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 0 0 1px rgba(255, 255, 255, .08), inset 0 -1px 0 rgba(0, 0, 0, .12); }
 .board.shake { animation: shake .35s; }
 @keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.brow { display: contents; }
 .sq { position: relative; display: grid; place-items: center; container-type: size; }
 .sq.l { background: var(--light); }
 .sq.d { background: var(--dark); }
@@ -189,6 +190,12 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
 .sq.hintto::before { content: ''; position: absolute; inset: 0; background: rgba(59,130,246,.45); animation: pulse 1s infinite alternate; }
 .sq.hintsq::before { box-shadow: inset 0 0 0 4px #3b82f6; animation: pulse 1s infinite alternate; }
 @keyframes pulse { to { opacity: .35; } }
+/* Курсор клавиатуры на доске (виден только при управлении с клавиатуры) */
+.board.kbd .sq.cur::after { content: ''; position: absolute; inset: 1px; border-radius: 3px; z-index: 4; pointer-events: none;
+  box-shadow: inset 0 0 0 3px #1d4ed8, inset 0 0 0 5px rgba(255, 255, 255, .85); }
+.board:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 10px; }
+/* Только для экранного диктора */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .sq.check { background: radial-gradient(circle, #ff3b30 0%, rgba(255,59,48,.6) 40%, transparent 75%), var(--light); }
 .sq.d.check { background: radial-gradient(circle, #ff3b30 0%, rgba(255,59,48,.6) 40%, transparent 75%), var(--dark); }
 .sq .dot { position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgba(0,0,0,.2); z-index: 2; pointer-events: none; }
@@ -266,7 +273,7 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
 
 /* --- Работа над ошибками --- */
 #review-card { margin-bottom: 12px; }
-.review-item.is-idle { opacity: .75; }
+.review-item.is-idle .lesson-icon { opacity: .6; }
 .review-item .pz-count { background: linear-gradient(var(--accent-hi), var(--accent)); color: #fff; padding: 2px 10px; border-radius: 99px; font-weight: 700; box-shadow: var(--hi-acc); }
 
 /* --- Случайные задачи --- */
@@ -313,6 +320,32 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
 .radio { margin-left: auto; width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hair-2); flex: none; transition: box-shadow .2s var(--spring); }
 .level-card.on .radio { box-shadow: inset 0 0 0 7px var(--accent); }
 #setup .toggle-row { margin-top: 18px; padding: 12px 16px; }
+
+/* --- Первый запуск --- */
+#welcome:not([hidden]) { display: flex; flex-direction: column;
+  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding-bottom: 0; }
+.welcome-head { padding: 16px 4px 0; display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; }
+.welcome-head .sub { grid-column: 1 / -1; margin-top: 12px; }
+.welcome-logo { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; font-size: 30px;
+  color: var(--accent-ink); background: var(--accent); box-shadow: var(--hi-acc), var(--e2); }
+.welcome-head .sub { font-size: 15px; line-height: 1.45; max-width: 30em; }
+#welcome .setup-h { margin-top: 20px; }
+#welcome .level-card { min-height: 60px; padding: 11px 16px; }
+.lv-dots.four i:nth-child(1) { height: 6px; } .lv-dots.four i:nth-child(2) { height: 11px; }
+.lv-dots.four i:nth-child(3) { height: 16px; } .lv-dots.four i:nth-child(4) { height: 22px; }
+.lv-dots.four { width: 30px; }
+.welcome-note { min-height: 2.9em; margin: 10px 4px 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+#welcome .link-btn { margin: 6px auto 2px; padding: 8px; }
+
+/* --- Подсказка установки --- */
+.note-card { display: flex; align-items: flex-start; gap: 12px; padding: 14px 8px 14px 16px; margin: 0 0 10px;
+  background: var(--card); border-radius: var(--radius); box-shadow: var(--e1); }
+.note-card .play-icon { flex: none; }
+.note-card b { display: block; font-size: 15px; }
+.note-card p { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.note-card .ico.inline { display: inline-block; vertical-align: -2px; width: 15px; height: 15px; color: var(--accent); }
+.note-card .note-act { margin-top: 10px; height: 36px; padding: 0 14px; font-size: 14px; }
+.note-card .icon-btn { width: 36px; height: 36px; margin: -6px 0 0 auto; flex: none; }
 .setup-foot { position: sticky; bottom: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom) * 0);
   background: linear-gradient(transparent, var(--bg) 30%); margin-top: 16px; }
 .btn.big { width: 100%; height: 56px; font-size: 17px; border-radius: 16px; display: block; }
@@ -458,6 +491,15 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
   .move-strip { grid-column: 2; grid-row: 5; }
   .toolbar { grid-column: 2; grid-row: 6; padding: 8px 0; }
   .player, .move-strip, .toolbar { width: 100%; }
+  /* Урок и задача на телефоне боком: доска во всю высоту слева, текст и кнопки справа */
+  #lesson:not([hidden]), #puzzle:not([hidden]) { display: grid; max-width: none; padding: 6px 12px; column-gap: 16px;
+    grid-template-columns: auto minmax(240px, 1fr); grid-template-rows: auto auto auto auto auto 1fr; align-content: start; }
+  #lesson > *, #puzzle > * { grid-column: 2; }
+  #lesson .board-wrap, #puzzle .board-wrap { grid-column: 1; grid-row: 1 / -1; margin: 0; align-self: center; }
+  #lesson .board, #puzzle .board { --size: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12px); min-width: 0; min-height: 0; }
+  #lesson .text-card, #puzzle .text-card { min-height: 0; }
+  #lesson .feedback, #puzzle .feedback { margin: 8px 2px 4px; text-align: left; min-height: 0; }
+  #lesson .actions, #puzzle .actions { margin-top: 4px; }
 }
 
 /* ================= Широкий экран: окно приложения с боковой панелью ================= */

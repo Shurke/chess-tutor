@@ -1,6 +1,6 @@
 // Офлайн и мгновенный запуск: отвечаем из кэша сразу, а свежую версию тихо докачиваем в фоне
 // (stale-while-revalidate). Обновление видно со следующего открытия; после изменения файлов меняйте VERSION.
-const VERSION = 'chess-tutor-v15';
+const VERSION = 'chess-tutor-v16';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/chess.js', 'js/lessons.js', 'js/puzzles.js', 'js/rating.js',
   'js/icons.js', 'js/palette.js', 'js/sound.js', 'js/engine.js', 'js/engine-worker.js', 'js/progress.js',
@@ -24,9 +24,14 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(caches.open(VERSION).then(async (cache) => {
     const hit = await cache.match(e.request, { ignoreSearch: true });
     const net = fetch(e.request)
-      .then((res) => { if (res.ok) cache.put(e.request, res.clone()); return res; })
+      .then((res) => { if (res.ok && res.type === 'basic') cache.put(e.request, res.clone()); return res; })
       .catch(() => hit);
     if (hit) { e.waitUntil(net); return hit; }
-    return net;
+    // Нет в кэше и нет сети: страницу открываем из кэша главной (любой адрес приложения — это index.html),
+    // а для прочего отдаём честную ошибку 504, а не «сломанный» ответ.
+    const res = await net;
+    if (res) return res;
+    if (e.request.mode === 'navigate') return (await cache.match('index.html')) || Response.error();
+    return new Response('', { status: 504, statusText: 'Offline' });
   }));
 });
