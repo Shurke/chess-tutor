@@ -525,6 +525,8 @@ function renderHome() {
   renderInstall();
   const ar = AR.stats();
   $('#arcade-sub').textContent = (AR.dailyDone() ? 'Задача дня решена' : 'Задача дня ждёт') + (ar.sprintBest ? ` · рекорд спринта ${ar.sprintBest}` : ' · спринт на время, зрение доски');
+  const nG = archive.length;
+  $('#games-sub').textContent = nG ? `${nG} ${plural(nG, 'партия', 'партии', 'партий')} · разбор каждого хода` : 'Сыгранные партии и их разбор';
   $('#play-head').textContent = live ? 'Продолжить партию' : 'Сыграть с компьютером';
   $('#play-sub').textContent = live
     ? `${LEVELS[G.level].name} соперник · ход ${Math.floor(G.moves.length / 2) + 1}`

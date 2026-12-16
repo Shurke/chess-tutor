@@ -336,6 +336,36 @@ for (const [name, opts] of [['телефон', devices['iPhone 13']], ['деск
   check(!blank.length && !p.errors.length, `${name}${blank.length ? ': пусто ' + blank.join(' ') : ''}${p.errors.length ? ' ' + p.errors.join('; ') : ''}`);
 }
 
+console.log('Архив партий доступен, пока идёт другая партия');
+{
+  const p = await page(devices['iPhone 13'], () => {
+    localStorage.setItem('chess-tutor-profile', '{"level":null}');
+    localStorage.setItem('chess-tutor-coach', '0');
+    localStorage.setItem('chess-tutor-game', JSON.stringify({ moves: ['e2e4', 'e7e5'], level: 1, human: 'w' }));
+    localStorage.setItem('chess-tutor-games', JSON.stringify([
+      { id: 11, moves: 'f2f3 e7e5 g2g4 d8h4', human: 'w', level: 0, res: 'loss', why: 'mate', date: 2 },
+      { id: 12, moves: 'e2e4 e7e5 f1c4 b8c6 d1h5 g8f6 h5f7', human: 'w', level: 0, res: 'win', why: 'mate', date: 1 },
+    ]));
+  });
+  await p.goto(URL0);
+  await p.waitForTimeout(300);
+  check(await visible(p, '#games-card-home'), 'на главной есть «Мои партии», хотя партия идёт');
+  check((await p.textContent('#games-sub')).startsWith('2 партии'), 'на карточке число партий');
+  await p.click('#games-card-home');
+  await p.waitForTimeout(300);
+  check(await p.evaluate(() => location.hash) === '#/games' && await p.locator('#games-list .game-item').count() === 2, 'в архиве обе прошлые партии');
+  await go(p, '#/play');
+  check(await visible(p, '#play') && await visible(p, '#play-games'), 'из идущей партии видна кнопка архива');
+  await p.click('#play-games');
+  await p.waitForTimeout(300);
+  check(await p.evaluate(() => location.hash) === '#/games', 'кнопка в партии ведёт в архив');
+  await p.click('#games-list .game-item >> nth=1');
+  await p.waitForTimeout(400);
+  check(await visible(p, '#review') && await p.evaluate(() => location.hash) === '#/review/12', 'прошлая партия открывается на разбор');
+  check(await p.evaluate(() => JSON.parse(localStorage.getItem('chess-tutor-game')).moves.length) === 2, 'идущая партия не тронута');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+}
+
 console.log('Итог партии и импорт позиции');
 {
   const mate = () => { if (!sessionStorage.x) { sessionStorage.x = 1; localStorage.setItem('chess-tutor-game', JSON.stringify({ moves: [], level: 0, human: 'w', start: '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1' })); } };
