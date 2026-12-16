@@ -862,6 +862,7 @@ a.prow:active { background: rgba(var(--sh), .05); }
   .heat .l1, .heat-scale .l1 { background: color-mix(in srgb, var(--accent) 38%, var(--bg-2)); }
   .heat .l2, .heat-scale .l2 { background: color-mix(in srgb, var(--accent) 70%, var(--bg-2)); }
   .heat .l3, .heat-scale .l3 { background: #63c993; }
+}
 /* ================= Мои партии и разбор ================= */
 :root { --c-blunder: #c8372b; --c-mistake: #dd7417; --c-inacc: #c99a06; --c-best: var(--accent); --c-good: #7d9a8a; }
 @media (prefers-color-scheme: dark) { :root { --c-blunder: #ec5b4c; --c-mistake: #f08c34; --c-inacc: #e3b53a; } }
