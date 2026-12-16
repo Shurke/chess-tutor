@@ -296,12 +296,47 @@ console.log('Дебюты: изучение, проверка по памяти,
   check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
 }
 
+console.log('Тренер');
+{
+  // Партия, где белые подставляют ферзя (3.Фg4??): тренер сам разбирает её в фоне и кладёт ошибку в «Мои ошибки»
+  const game = { id: 1765800000000, moves: 'e2e4 d7d5 d1g4 c8g4 g1f3 g4f3 g2f3 d5e4 f3e4 d8d4 b1c3 d4e4', human: 'w', level: 2, res: 'loss', why: 'resign', date: Date.now() - 864e5 };
+  const p = await page(devices['iPhone 13'], KNOWN);
+  await p.context().addInitScript((g) => { if (!localStorage.getItem('chess-tutor-games')) localStorage.setItem('chess-tutor-games', JSON.stringify([g])); }, game);
+  await p.goto(URL0 + '#/coach');
+  check(await visible(p, '#coach'), 'экран тренера открывается');
+  await p.waitForFunction(() => { const t = localStorage.getItem('chess-tutor-trainer'); return t && Object.keys(JSON.parse(t).games).length > 0; }, null, { timeout: 40000 }).catch(() => {});
+  await p.waitForTimeout(400);
+  const tr = await p.evaluate(() => JSON.parse(localStorage.getItem('chess-tutor-trainer')));
+  const ids = Object.keys(tr.mist);
+  check(ids.length > 0, `партия разобрана в фоне, ошибок найдено: ${ids.length}`);
+  check((await p.textContent('#coach-body')).includes('План на сегодня') && await p.evaluate(() => document.querySelectorAll('.cplan-item').length >= 3), 'план на сегодня с объяснениями');
+  check(await p.evaluate(() => document.querySelectorAll('.sk-row').length === 6 && !!document.querySelector('svg.radar')), 'профиль навыков');
+  check((await p.textContent('#coach-body')).includes('Неделя'), 'отчёт за неделю');
+  await go(p, '#/');
+  check((await p.textContent('#today')).includes('Мои ошибки из партий'), 'свои ошибки — в плане дня на главной');
+  check((await p.textContent('#coach-card')).includes('Тренер'), 'карточка тренера на главной');
+  await go(p, '#/coach/mistakes');
+  await p.waitForTimeout(300);
+  check((await p.textContent('#cm-text')).includes('найди ход сильнее'), 'тренажёр своих ошибок открывается');
+  const first = await p.evaluate(() => { const t = JSON.parse(localStorage.getItem('chess-tutor-trainer')); return Object.entries(t.mist).filter(([, r]) => r.due <= Date.now()).sort((a, b) => a[1].due - b[1].due || b[1].loss - a[1].loss)[0]; });
+  const tap = (sq) => p.click(`#cm-board [aria-label^="${sq},"]`);
+  await tap(first[1].u.slice(0, 2)); await tap(first[1].u.slice(2, 4));
+  await p.waitForFunction(() => document.querySelector('#cm-feedback').textContent.startsWith('Не то'), null, { timeout: 8000 }).catch(() => {});
+  check((await p.textContent('#cm-feedback')).startsWith('Не то'), 'ход из партии не засчитывается');
+  await tap(first[1].b.slice(0, 2)); await tap(first[1].b.slice(2, 4));
+  await p.waitForTimeout(300);
+  check(!(await p.isHidden('#cm-next')) && (await p.textContent('#cm-feedback')).includes('вернётся завтра'), 'верный ход найден, позиция вернётся завтра');
+  const rec = await p.evaluate((id) => JSON.parse(localStorage.getItem('chess-tutor-trainer')).mist[id], first[0]);
+  check(rec.n === 1 && rec.st === 0 && rec.due > Date.now(), 'результат записан в повторение');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+}
+
 console.log('Вёрстка: нет горизонтальной прокрутки');
 for (const [name, opts] of [['iPhone SE', devices['iPhone SE']], ['iPhone 13', devices['iPhone 13']], ['iPhone 13 боком', devices['iPhone 13 landscape']], ['десктоп', { viewport: { width: 1280, height: 800 } }]]) {
   const p = await page(opts, KNOWN);
   await p.goto(URL0);
   const bad = [];
-  for (const h of ['#/welcome', '#/', '#/lessons', '#/lesson/board', '#/puzzles', '#/puzzle/random', '#/puzzle/fork', '#/play/new', '#/arcade', '#/drill/sprint3', '#/drill/squares', '#/openings', '#/opening/italian/1', '#/opening/sicilian/2/drill']) {
+  for (const h of ['#/welcome', '#/', '#/lessons', '#/lesson/board', '#/puzzles', '#/puzzle/random', '#/puzzle/fork', '#/play/new', '#/arcade', '#/drill/sprint3', '#/drill/squares', '#/openings', '#/opening/italian/1', '#/opening/sicilian/2/drill', '#/coach', '#/coach/mistakes']) {
     await go(p, h);
     if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) bad.push(h);
   }

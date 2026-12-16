@@ -12,6 +12,8 @@ import * as V from './review.js';
 import { createArcade } from './arcade.js';
 import * as O from './openings.js';
 import { createOpenings } from './openings-ui.js';
+import * as K from './coach.js';
+import { createCoach } from './coach-ui.js';
 
 const $ = (s) => document.querySelector(s);
 // Чтение сохранённого: повреждённая запись (или запрет хранилища) не должна ронять приложение при запуске.
@@ -26,6 +28,9 @@ const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
 // Цель дня, серия, история рейтинга, темы, достижения (js/progress.js)
 let act = P.load(localStorage.getItem(P.KEY));
 const saveAct = () => localStorage.setItem(P.KEY, JSON.stringify(act));
+// Персональный тренер (js/coach.js): ошибки из партий, профиль навыков, план дня, отчёт недели
+let trainer = K.load(localStorage.getItem(K.KEY));
+const saveTrainer = () => { try { localStorage.setItem(K.KEY, JSON.stringify(trainer)); } catch {} };
 const OKEY = 'chess-tutor-open-sections';
 let openSections = load(OKEY, {});
 
@@ -453,6 +458,7 @@ function renderHome() {
   renderHero(live, nextL, due);
   renderStats(done, total);
   renderToday();
+  renderCoachCard();
   renderInstall();
   const ar = AR.stats();
   $('#arcade-sub').textContent = (AR.dailyDone() ? 'Задача дня решена' : 'Задача дня ждёт') + (ar.sprintBest ? ` · рекорд спринта ${ar.sprintBest}` : ' · спринт на время, зрение доски');
@@ -471,6 +477,11 @@ function renderHero(live, nextL, due) {
     h = '#/play'; kicker = 'Партия идёт'; title = 'Продолжить партию'; go = 'Играть';
     sub = `${LEVELS[G.level].name} соперник · ход ${Math.floor(G.moves.length / 2) + 1}`;
     st = G.states.at(-1); last = G.moves.at(-1); flip = G.human === 'b';
+  } else if (K.dueMistakes(trainer).length) {
+    const n = K.dueMistakes(trainer).length, r = trainer.mist[K.dueMistakes(trainer)[0]];
+    h = '#/coach/mistakes'; kicker = 'Тренер'; title = 'Мои ошибки из партий'; go = 'Повторить';
+    sub = `${n} ${plural(n, 'позиция ждёт', 'позиции ждут', 'позиций ждут')}: найди ход, который был нужен`;
+    st = C.parseFEN(r.fen); flip = st.turn === 'b';
   } else if (due) {
     const { set, k } = PZ_INDEX.get(dueIds()[0]);
     h = '#/puzzle/review'; kicker = 'Повторение'; title = 'Работа над ошибками'; go = 'Повторить';
@@ -1268,7 +1279,7 @@ document.addEventListener('keydown', (e) => {
 // Коды клавиш (KeyH), а не символы: работают и в русской раскладке.
 const screenId = () => document.querySelector('.screen:not([hidden])')?.id;
 const clickIf = (sel) => { const b = $(sel); if (!b || b.hidden || b.disabled) return false; b.click(); return true; };
-const PARENT = { progress: '#/', lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', arcade: '#/', lesson: '#/lessons', puzzle: '#/puzzles', games: '#/', review: '#/games', drill: '#/arcade', openings: '#/', opening: '#/openings' };
+const PARENT = { coach: '#/', cm: '#/coach', progress: '#/', lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', arcade: '#/', lesson: '#/lessons', puzzle: '#/puzzles', games: '#/', review: '#/games', drill: '#/arcade', openings: '#/', opening: '#/openings' };
 const SHORTCUTS = {
   all: {
     '?': () => showKeys(),
@@ -1288,7 +1299,8 @@ const SHORTCUTS = {
     KeyN: () => clickIf('#rv-mistake'), KeyB: () => clickIf('#rv-card [data-act="best"]'), KeyR: () => clickIf('#rv-card [data-act="retry"], #rv-card [data-act="from"]'),
     KeyE: () => clickIf('#rv-export') },
   games: { KeyI: () => clickIf('#games-import') },
-  home: { KeyS: () => { location.hash = '#/progress'; }, KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; }, KeyT: () => { location.hash = '#/arcade'; }, KeyO: () => { location.hash = '#/openings'; } },
+  cm: { KeyH: () => clickIf('#cm-hint'), KeyN: () => clickIf('#cm-next'), Enter: () => COACH.solved() && clickIf('#cm-next') },
+  home: { KeyC: () => { location.hash = '#/coach'; }, KeyS: () => { location.hash = '#/progress'; }, KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; }, KeyT: () => { location.hash = '#/arcade'; }, KeyO: () => { location.hash = '#/openings'; } },
   drill: { Enter: () => AR.enter() },
   opening: { KeyH: () => clickIf('#op-hint'), KeyR: () => clickIf('#op-retry'), Enter: () => clickIf('#op-next'), KeyN: () => clickIf('#op-next'), ArrowLeft: () => clickIf('#op-back') },
   arcade: { KeyD: () => { location.hash = '#/puzzle/daily'; }, Digit1: () => { location.hash = '#/drill/sprint3'; }, Digit2: () => { location.hash = '#/drill/sprint5'; } },
@@ -1299,7 +1311,7 @@ function pickColor(c) { settings.color = c; saveSettings(); renderSetup(); }
 
 const KEYS = [
   ['Везде', [['⌘K / Ctrl K', 'Поиск и быстрый переход'], ['/', 'Поиск'], ['Esc', 'Назад или закрыть окно'], ['?', 'Эта справка'], ['M', 'Звуки вкл/выкл']]],
-  ['Главная', [['S', 'Прогресс'], ['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия'], ['T', 'Тренировки'], ['O', 'Дебюты']]],
+  ['Главная', [['C', 'Тренер'], ['S', 'Прогресс'], ['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия'], ['T', 'Тренировки'], ['O', 'Дебюты']]],
   ['Дебют', [['H', 'Подсказка (по памяти)'], ['←', 'Ход назад (изучение)'], ['R', 'Заново'], ['Enter', 'Дальше']]],
   ['Тренировки', [['D', 'Задача дня'], ['1 / 2', 'Спринт 3 / 5 минут'], ['Enter', 'Начать забег, ещё раз']]],
   ['Урок и задача', [['H', 'Подсказка'], ['R', 'Заново'], ['Enter', 'Дальше'], ['N', 'Следующая задача / пропустить']]],
@@ -1632,6 +1644,8 @@ async function runAnalysis() {
   e.A = RV.A.map(packA);
   e.acc = { w: V.summary(RV.J, 'w').acc, b: V.summary(RV.J, 'b').acc };
   saveArchive();
+  const added = harvestEntry(e);
+  if (added.length) toast(`Тренер добавил ${added.length} ${plural(added.length, 'позицию', 'позиции', 'позиций')} в «Мои ошибки»`, { action: 'Смотреть', onAction: go('#/coach') });
   // анализ закончился, а игрок ещё смотрит конец партии — переходим к первой ошибке
   if (RV.k === RV.moves.length && !RV.touched) { const f = firstBad(0); if (f != null) RV.k = f + 1; }
   redrawSoon();
@@ -2269,6 +2283,185 @@ const AR = createArcade({
 // ---------------- Дебюты (js/openings-ui.js) ----------------
 const OP = createOpenings({ Board, icon, glyphIcon, plural, track: (k) => track(k), S, chime, haptic, onChange: () => renderSide() });
 
+// ---------------- Персональный тренер (js/coach.js, js/coach-ui.js) ----------------
+// Тренер сам разбирает законченные партии в фоне (пока ученик не играет), складывает ошибки в «Мои ошибки»,
+// строит профиль навыков и план на день. Задачи, дебюты, уроки и тренировки тоже идут в профиль.
+const END_LESSONS = ['kqk', 'krk', 'square', 'opposition', 'kpk'];
+const profCtx = () => ({ themes: act.themes, op: OP.state(), arcade: load('chess-tutor-arcade', {}), lessons: progress, endLessons: END_LESSONS });
+const coachNames = { set: (id) => PUZZLE_SETS.find((x) => x.id === id)?.title || id, lesson: (id) => lessonById(id)?.title || id };
+
+function harvestEntry(e) {
+  if (e.imported || !e.human || !e.A || trainer.games[e.id]) return [];
+  const g = gameOf(e);
+  const A = e.A.map(unpackA);
+  if (A.length < g.states.length || A.slice(0, g.states.length).some((x) => !x)) return [];
+  const J = g.moves.map((_, k) => V.judge(g.states, g.moves, A, k));
+  const added = K.harvest(trainer, { id: e.id, human: e.human, date: e.date, res: e.res, states: g.states, moves: g.moves, A, J });
+  trainer.games[e.id] ??= { at: e.date, n: 0, m: {} }; // слишком короткая партия: отмечаем, чтобы не разбирать снова
+  saveTrainer();
+  renderSide();
+  return added;
+}
+
+function terminalOf(states, moves, k) {
+  const s = C.status(states[k]);
+  if (s === 'mate') return { s: -30000, m: 0, b: null, pv: [] };
+  if (s === 'stalemate') return { s: 0, m: null, b: null, pv: [] };
+  if (k === states.length - 1 && C.drawReason(states, moves)) return { s: 0, m: null, b: null, pv: [] };
+  return null;
+}
+
+const STUDY = { busy: false, done: 0, total: 0 };
+// Фоновый разбор не мешает движку там, где он нужен ученику: в партии, разборе, уроке, тренировке и «Моих ошибках».
+const studyPage = () => {
+  const [, page, id] = (location.hash || '#/').split('/');
+  return !['play', 'review', 'lesson', 'drill', 'opening'].includes(page) && !(page === 'coach' && id);
+};
+const studyTodo = () => archive.filter((e) => !e.imported && e.human && !trainer.games[e.id] && e.moves.split(' ').filter(Boolean).length >= 10);
+
+async function analyseEntry(e) {
+  const g = gameOf(e), moves0 = e.moves;
+  const A = (e.A || []).map(unpackA);
+  let fresh = 0;
+  const flush = () => { if (fresh) { e.A = Array.from(A, (x) => (x ? packA(x) : null)); saveArchive(); } };
+  for (let k = 0; k < g.states.length; k++) {
+    if (A[k]) continue;
+    if (!studyPage() || e.moves !== moves0 || (RV.e === e && !$('#review').hidden)) { flush(); return false; }
+    let a = terminalOf(g.states, g.moves, k);
+    if (!a) {
+      const r = await E.analyse(g.states[k], { time: 220, depth: 20 }, g.states.slice(Math.max(0, k - 60), k));
+      if (e.moves !== moves0) return false;
+      a = { s: r.score, m: r.mate, b: r.move, pv: r.pv || [] };
+    }
+    A[k] = a;
+    if (++fresh % 10 === 0) flush();
+  }
+  e.A = A.map(packA);
+  const J = g.moves.map((_, k) => V.judge(g.states, g.moves, A, k));
+  e.acc = { w: V.summary(J, 'w').acc, b: V.summary(J, 'b').acc };
+  saveArchive();
+  return true;
+}
+
+async function coachStudy() {
+  if (STUDY.busy || !studyPage()) return;
+  const todo = studyTodo().slice(0, 10);
+  if (!todo.length) return;
+  Object.assign(STUDY, { busy: true, done: 0, total: todo.length });
+  refreshCoach();
+  let added = 0;
+  try {
+    for (const e of todo) {
+      if (!(await analyseEntry(e))) break;
+      added += harvestEntry(e).length;
+      STUDY.done++;
+      refreshCoach();
+    }
+  } finally { STUDY.busy = false; }
+  refreshCoach();
+  if (added && $('#coach').hidden && studyPage()) toast(`Тренер разобрал партии: ${added} ${plural(added, 'позиция', 'позиции', 'позиций')} в «Мои ошибки»`, { action: 'Смотреть', onAction: go('#/coach') });
+}
+function refreshCoach() {
+  if (!$('#coach').hidden) COACH.renderScreen();
+  if (!$('#home').hidden) { renderToday(); renderCoachCard(); }
+  renderSide();
+}
+
+const lineRef = (o, k) => ({ href: `#/opening/${o.id}/${k + 1}`, name: `${o.name}: ${o.lines[k].name}` });
+function nextOpeningLine() {
+  const st = OP.state();
+  // линия, из которой ученик вышел в партии, — если ещё не изучена
+  for (const g of Object.values(trainer.games).sort((a, b) => (b.at || 0) - (a.at || 0))) {
+    if (!g.op?.dev || st.lines[g.op.id]) continue;
+    const x = O.findLine(g.op.id);
+    if (x) return lineRef(x.o, x.k);
+  }
+  // следующая линия начатого дебюта, иначе первый дебют за белых
+  for (const o of O.OPENINGS) {
+    if (!o.lines.some((_, k) => st.lines[O.lineId(o, k)])) continue;
+    const k = o.lines.findIndex((_, i) => !st.lines[O.lineId(o, i)]);
+    if (k >= 0) return lineRef(o, k);
+  }
+  const o = O.OPENINGS.find((x) => !x.lines.some((_, k) => st.lines[O.lineId(x, k)]));
+  return o ? lineRef(o, 0) : null;
+}
+
+function planCtx(prof) {
+  const own = archive.filter((e) => !e.imported);
+  return {
+    prof, goal: act.goal, mistDue: K.dueMistakes(trainer).length, rvDue: dueIds().length, opDue: OP.dueCount(), opNext: nextOpeningLine(),
+    nextLesson: nextLesson(), lessons: progress, themes: act.themes, gamesTotal: own.length,
+    lastGameDays: own[0] ? Math.round((K.dayStart(Date.now()) - K.dayStart(own[0].date)) / 864e5) : null, names: coachNames,
+  };
+}
+
+// Пункт плана → заголовок, ссылка, прогресс и «выполнено» (по сегодняшним занятиям)
+function planView(x) {
+  const d = P.dayOf(act, P.dayKey());
+  const day = trainer.day?.key === P.dayKey() ? trainer.day : { m: 0, th: {} };
+  const tgt = x.target || 3;
+  switch (x.kind) {
+    case 'mist': { const n = K.dueMistakes(trainer).length; return { done: !n, t: n ? `Мои ошибки из партий: ${n}` : 'Ошибки из партий повторены', h: n ? '#/coach/mistakes' : '#/coach', v: n ? `${n}` : '' }; }
+    case 'rv': { const n = dueIds().length; return { done: !n, t: n ? `Повторить ошибки: ${n}` : 'Ошибки повторены', h: n ? '#/puzzle/review' : '#/puzzles', v: n ? `${n}` : '' }; }
+    case 'focus': { const n = day.th[x.ref] || 0; return { done: n >= tgt, t: `Фокус: ${coachNames.set(x.ref)}`, h: `#/puzzle/${x.ref}`, v: `${Math.min(n, tgt)}/${tgt}` }; }
+    case 'random': return { done: d.p >= tgt, t: `Решить ${tgt} ${plural(tgt, 'задачу', 'задачи', 'задач')}`, h: '#/puzzle/random', v: `${Math.min(d.p, tgt)}/${tgt}` };
+    case 'lesson': return { done: !!progress[x.ref], t: `Урок «${coachNames.lesson(x.ref)}»`, h: `#/lesson/${x.ref}`, v: progress[x.ref] ? '' : `+${P.POINTS.lesson}` };
+    case 'op': { const n = OP.dueCount(); return { done: !n, t: n ? `Повторить дебюты: ${n}` : 'Дебюты повторены', h: n ? '#/opening/review' : '#/openings', v: n ? `${n}` : '' }; }
+    case 'opnew': return { done: (d.o || 0) > 0, t: `Новая линия: ${x.name || 'дебют'}`, h: x.ref, v: `+${P.POINTS.opening}` };
+    case 'drill': return { done: (d.d || 0) > 0, t: 'Зрение доски: «Найди клетку»', h: '#/drill/squares', v: '' };
+    case 'game': return { done: d.g > 0, t: d.g ? 'Партия сыграна' : 'Сыграть партию', h: '#/play', v: d.g ? '' : `+${P.POINTS.game}` };
+    default: return { done: AR.dailyDone(), t: AR.dailyDone() ? 'Задача дня решена' : 'Задача дня', h: AR.dailyDone() ? '#/arcade' : '#/puzzle/daily', v: '' };
+  }
+}
+function coachPlan() {
+  const prof = K.profile(trainer, profCtx());
+  // тренер узнал новые партии, а к плану ещё не приступали — собираем план заново, уже с их учётом
+  const sig = Object.keys(trainer.games).length;
+  if (trainer.plan && trainer.plan.sig !== sig && !trainer.plan.items.some((x) => planView(x).done)) trainer.plan = null;
+  const items = K.todayPlan(trainer, planCtx(prof));
+  trainer.plan.sig = sig;
+  saveTrainer();
+  return { prof, items: items.map((x) => ({ ...x, ...planView(x) })) };
+}
+
+function coachData() {
+  const { prof, items } = coachPlan();
+  const actv = K.active(trainer);
+  const wk = K.weekKey();
+  return {
+    head: K.headline(trainer, prof), prof, plan: items, ms: K.mistakeStats(trainer),
+    recent: actv.sort((a, b) => b[1].at - a[1].at || a[1].k - b[1].k),
+    nextDue: actv.length ? Math.min(...actv.map(([, r]) => r.due)) : null,
+    gamesTotal: archive.filter((e) => !e.imported).length,
+    study: { busy: STUDY.busy, done: STUDY.done, total: STUDY.total, pending: STUDY.busy ? 0 : studyTodo().length },
+    weeks: { cur: K.weekReport(act, trainer, wk, { prof }, coachNames), prev: K.weekReport(act, trainer, K.addDays(wk, -7), { prof }, coachNames) },
+  };
+}
+// Отчёт за прошлую неделю готов: в понедельник (и до первого просмотра) тренер открывается на нём
+const weekReady = () => trainer.seenWeek !== K.weekKey() && Object.keys(act.days).some((k) => k >= K.addDays(K.weekKey(), -7) && k < K.weekKey() && act.days[k].pts);
+
+function renderCoachCard() {
+  const prof = K.profile(trainer, profCtx());
+  const h = K.headline(trainer, prof);
+  const n = K.dueMistakes(trainer).length;
+  const sub = STUDY.busy ? `Разбираю твои партии: ${STUDY.done} из ${STUDY.total}…`
+    : n && h.skill ? `Фокус: ${K.skillById(h.skill).name.toLowerCase()} · план с объяснениями и профиль навыков`
+      : n ? `${n} ${plural(n, 'позиция', 'позиции', 'позиций')} из твоих партий ${plural(n, 'ждёт', 'ждут', 'ждут')} повторения`
+      : weekReady() ? 'Готов отчёт за прошлую неделю'
+        : h.skill ? 'План с объяснениями, профиль навыков, отчёт за неделю' : 'Слабые места, план на день и отчёт за неделю';
+  $('#coach-card').innerHTML = `<span class="coach-ava" aria-hidden="true">${icon('spark')}</span>
+    <span class="coach-card-t"><small>Тренер</small><b>${h.title}</b><em>${sub}</em></span>
+    ${n ? `<span class="coach-badge tnum">${n}</span>` : ''}<span class="chev">${icon('chev')}</span>`;
+}
+
+const COACH = createCoach({
+  Board, icon, plural, S, chime, haptic, E, drawArrows,
+  track: (k) => track(k),
+  trainer: () => trainer, save: saveTrainer, data: coachData,
+  gameExists: (id) => archive.some((e) => e.id === id),
+  onChange: () => renderSide(),
+});
+
 const dailyToday = () => { const a = load('chess-tutor-arcade', {}); return a.daily?.key === P.dayKey() ? a.daily.id : null; };
 
 // ---------------- Прогресс и мотивация ----------------
@@ -2293,7 +2486,7 @@ function track(kind, extra) {
 function pzAttempt(solved) {
   const clean = solved && Z.clean;
   const th = PZ_INDEX.has(Z.p.id) ? themeOf(Z.p.id) : null;
-  if (th && !th.study) P.recordTheme(act, th.id, clean);
+  if (th && !th.study) { P.recordTheme(act, th.id, clean); K.recordTheme(trainer, th.id, clean); saveTrainer(); }
   act.run = clean ? act.run + 1 : 0;
   act.bestRun = Math.max(act.bestRun, act.run);
   if (solved) track('puzzle');
@@ -2330,24 +2523,8 @@ function goalRing(cur, goal, size = 44) {
 }
 const puzzleTarget = () => (act.goal >= 20 ? 10 : act.goal >= 10 ? 5 : 3);
 
-// План на сегодня: урок (или партия), повторение ошибок, задачи своего уровня
-function planItems() {
-  const d = P.dayOf(act, P.dayKey());
-  const out = [];
-  const nextL = nextLesson();
-  if (nextL || d.l) {
-    out.push(d.l ? { done: true, t: d.l > 1 ? `Пройдено уроков: ${d.l}` : 'Урок пройден', h: nextL ? `#/lesson/${nextL.id}` : '#/lessons', v: `+${d.l * P.POINTS.lesson}` }
-      : { done: false, t: `Урок «${nextL.title}»`, h: `#/lesson/${nextL.id}`, v: `+${P.POINTS.lesson}` });
-  } else out.push({ done: d.g > 0, t: d.g ? 'Партия сыграна' : 'Сыграть партию', h: '#/play', v: `+${P.POINTS.game}` });
-  const due = dueIds().length;
-  if (due || d.rv) out.push({ done: !due, t: due ? `Повторить ошибки: ${due}` : 'Ошибки повторены', h: due ? '#/puzzle/review' : '#/puzzles', v: due ? `${due}` : '' });
-  out.push({ done: AR.dailyDone(), t: AR.dailyDone() ? 'Задача дня решена' : 'Задача дня', h: AR.dailyDone() ? '#/arcade' : '#/puzzle/daily', v: '' });
-  const odue = OP.dueCount();
-  if (odue || d.o) out.push({ done: !odue, t: odue ? `Повторить дебюты: ${odue}` : 'Дебюты повторены', h: odue ? '#/opening/review' : '#/openings', v: odue ? `${odue}` : `+${(d.o || 0) * P.POINTS.opening}` });
-  const need = puzzleTarget();
-  out.push({ done: d.p >= need, t: `Решить ${need} ${plural(need, 'задачу', 'задачи', 'задач')}`, h: '#/puzzle/random', v: `${Math.min(d.p, need)}/${need}` });
-  return out;
-}
+// План на сегодня собирает тренер (js/coach.js): свои ошибки, фокус на слабом месте, урок, партия
+function planItems() { return coachPlan().items; }
 
 function renderToday() {
   const d = P.dayOf(act, P.dayKey());
@@ -2410,6 +2587,8 @@ function streakCard() {
 
 function recommendations() {
   const out = [];
+  const mdue = K.dueMistakes(trainer).length;
+  if (mdue) out.push({ ic: 'repeat', t: 'Мои ошибки из партий', s: `${mdue} ${plural(mdue, 'позиция ждёт', 'позиции ждут', 'позиций ждут')} — найди ход, который был нужен`, h: '#/coach/mistakes' });
   const due = dueIds().length;
   if (due) out.push({ ic: 'repeat', t: 'Работа над ошибками', s: `${due} ${plural(due, 'задача ждёт', 'задачи ждут', 'задач ждут')} повторения — так ошибки не повторятся в партии`, h: '#/puzzle/review' });
   for (const w of P.weakThemes(act).filter((x) => x.acc < 0.75).slice(0, 2)) {
@@ -2629,6 +2808,9 @@ const palette = createPalette({
     out.push({ group: 'Действия', title: S.soundOn() ? 'Выключить звуки' : 'Включить звуки', icon: icon(S.soundOn() ? 'mute' : 'sound'), keywords: 'звук громкость', run: toggleSound });
     out.push({ group: 'Действия', title: 'Горячие клавиши', icon: icon('keyboard'), hint: '?', keywords: 'клавиатура', run: showKeys });
     A('Главная', 'home', '#/');
+    const mdue = K.dueMistakes(trainer).length;
+    A('Тренер', 'spark', '#/coach', mdue ? `${mdue}` : '', 'план слабые места профиль навыки отчёт неделя совет');
+    if (mdue) A('Мои ошибки из партий', 'repeat', '#/coach/mistakes', `${mdue}`, 'повторение ошибки партии');
     A('Подобрать уровень заново', 'target', '#/welcome', '', 'знакомство начало новичок уровень');
     A('Прогресс', 'chart', '#/progress', P.streak(act).n ? `серия ${P.streak(act).n}` : '', 'статистика достижения серия цель рейтинг');
     out.push({ group: 'Действия', title: 'Сохранить прогресс в файл', icon: icon('download'), keywords: 'резервная копия экспорт бэкап', run: exportProgress });
@@ -2765,7 +2947,7 @@ if (standalone() || engaged()) persistStorage();
 
 // ---------------- Навигация ----------------
 // Глубина экрана: при возврате «наверх» анимация идёт в обратную сторону
-const DEPTH = { '': 0, welcome: 0, progress: 1, lessons: 1, puzzles: 1, play: 1, games: 1, arcade: 1, openings: 1, lesson: 2, puzzle: 2, review: 2, drill: 2, opening: 2 };
+const DEPTH = { '': 0, welcome: 0, coach: 1, progress: 1, lessons: 1, puzzles: 1, play: 1, games: 1, arcade: 1, openings: 1, lesson: 2, puzzle: 2, review: 2, drill: 2, opening: 2 };
 let lastDepth = 0;
 function route() {
   const h = location.hash || '#/';
@@ -2782,9 +2964,17 @@ function route() {
   if (page !== 'opening') OP.stop();
   if (page !== 'review') RV.run++; // ушли с разбора — анализ останавливается (продолжится при возврате)
   if (page !== 'drill') AR.leave();
+  if (!(page === 'coach' && id)) COACH.stop();
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
   else if (page === 'lessons') { $('#lessons').hidden = false; renderLessons(); }
   else if (page === 'progress') { $('#progress').hidden = false; renderProgress(); }
+  else if (page === 'coach' && id) { $('#cm').hidden = false; COACH.open(id === 'm' ? h.split('/')[3] : id); }
+  else if (page === 'coach') {
+    $('#coach').hidden = false;
+    if (weekReady()) COACH.setWeekTab(1);
+    trainer.seenWeek = K.weekKey(); saveTrainer();
+    COACH.renderScreen();
+  }
   else if (page === 'play' && id === 'new') { $('#setup').hidden = false; if (!G.states.length) loadGame(); renderSetup(); }
   else if (page === 'play') {
     if (!G.states.length) loadGame();
@@ -2809,6 +2999,7 @@ function route() {
   renderSide();
   window.scrollTo(0, 0);
   $('#main').scrollTop = 0;
+  if (!page || page === 'coach' || page === 'games' || page === 'progress') setTimeout(coachStudy, 1200);
 }
 
 // Боковая панель (широкие экраны): короткие счётчики у разделов
@@ -2820,6 +3011,9 @@ function renderSide() {
   const sn = P.streak(act);
   $('#side-streak').innerHTML = sn.n ? `${icon('flame')}${sn.n}` : '';
   $('#side-streak').classList.toggle('risk', sn.atRisk);
+  const mdue = K.dueMistakes(trainer).length;
+  $('#side-coach').textContent = mdue ? `${mdue}` : '';
+  $('#side-coach').classList.toggle('badge', !!mdue);
   const due = dueIds().length;
   $('#side-due').textContent = due ? `${due}` : '';
   $('#side-due').classList.toggle('badge', !!due);
