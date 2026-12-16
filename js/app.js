@@ -5,6 +5,8 @@ import * as R from './rating.js';
 import { icon, glyphIcon } from './icons.js';
 import { createPalette } from './palette.js';
 import * as S from './sound.js';
+import * as FX from './fx.js';
+import { calm } from './fx.js';
 import * as E from './engine.js';
 import * as P from './progress.js';
 import { LEVELS } from './ai.js';
@@ -18,6 +20,26 @@ const $ = (s) => document.querySelector(s);
 const load = (key, def) => { try { return JSON.parse(localStorage.getItem(key)) ?? def; } catch { return def; } };
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const VS15 = '︎'; // просим iOS рисовать символ, а не эмодзи
+
+// ---------------- Оформление ----------------
+// Цвет доски, стиль фигур, вибрация и анимации. Применяется атрибутами на <html>, цвета — в CSS.
+const LOOK_KEY = 'chess-tutor-look';
+const BOARDS = [
+  { id: 'green', name: 'Зелёная' }, { id: 'wood', name: 'Дерево' }, { id: 'ocean', name: 'Море' },
+  { id: 'slate', name: 'Графит' }, { id: 'rose', name: 'Коралл' }, { id: 'contrast', name: 'Контраст' },
+];
+const PIECES = [
+  { id: 'classic', name: 'Классика' }, { id: 'ivory', name: 'Кость и эбен' }, { id: 'bold', name: 'Чёткие' },
+];
+const look = { board: 'green', pieces: 'classic', haptic: true, motion: true, ...load(LOOK_KEY, {}) };
+function applyLook() {
+  const d = document.documentElement.dataset;
+  d.board = BOARDS.some((b) => b.id === look.board) ? look.board : 'green';
+  d.pieces = PIECES.some((p) => p.id === look.pieces) ? look.pieces : 'classic';
+  if (look.motion) delete d.motion; else d.motion = 'off';
+}
+const saveLook = () => { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); applyLook(); };
+applyLook();
 
 // ---------------- Прогресс ----------------
 const PKEY = 'chess-tutor-progress';
@@ -92,10 +114,23 @@ function toast(text, { action, onAction, ms = 6000 } = {}) {
 
 // ---------------- Отклик ----------------
 // Лёгкая вибрация: Android — vibrate, iPhone (Safari 18+) — клик по скрытому переключателю.
+// Узор зависит от события: короткий тик на ход, двойной на успех, «тук-тук» на ошибку, длинный на победу.
+// На iPhone узоров нет — повторяем тик по тем же меткам времени.
 const hapticEl = $('#haptic');
-function haptic() {
-  if (navigator.vibrate) navigator.vibrate(12);
-  else hapticEl?.click();
+const BUZZ = { tap: [12], success: [14, 70, 22], error: [28, 50, 28], win: [18, 60, 18, 60, 40] };
+function haptic(kind = 'tap') {
+  if (!look.haptic) return;
+  const pat = BUZZ[kind] || BUZZ.tap;
+  if (navigator.vibrate) { navigator.vibrate(pat); return; }
+  if (!hapticEl) return;
+  let t = 0;
+  pat.forEach((d, i) => { if (i % 2 === 0) setTimeout(() => hapticEl.click(), t); t += d; });
+}
+
+// Звук хода: мат, рокировка, превращение, взятие, шах — по убыванию важности
+function moveSound(m, st) {
+  if (st && C.inCheck(st)) return C.legalMoves(st).length ? (m.captured ? 'capture' : 'check') : 'mate';
+  return m.castle ? 'castle' : m.promo ? 'promote' : m.captured ? 'capture' : 'move';
 }
 
 // ---------------- Доска ----------------
@@ -154,10 +189,15 @@ class Board {
   set(st, extra = {}) {
     const last = extra.last ?? null;
     // звук — только когда на доске появился новый ход (не при каждой перерисовке)
-    if (last && last !== this.last && this.st && !this.opts.silent) {
-      S.play(last.captured ? 'capture' : st && C.inCheck(st) ? 'check' : 'move');
+    const fresh = last && last !== this.last && this.st && !this.opts.silent;
+    if (fresh) {
+      S.play(moveSound(last, st));
       announce(moveSpeech(last, st));
     }
+    // Новый ход доезжает сам, если вызывающий не решил иначе (партия и разбор управляют этим явно).
+    // Ход «назад по истории» не анимируем: на старом месте фигуры уже нет.
+    const prevSt = this.st;
+    const auto = extra.animate === undefined && fresh && !this.dropped && prevSt.b[last.from] && !st.b[last.from];
     this.st = st;
     this.last = last;
     this.stars = extra.stars ?? new Set();
@@ -166,7 +206,7 @@ class Board {
     this.sel = null;
     this.moves = this.interactive && st ? C.legalMoves(st) : [];
     this.render();
-    if (extra.animate && this.last) this.animate(this.last);
+    if ((extra.animate || auto) && this.last) this.animate(this.last, prevSt);
   }
 
   mark(name, cls, ms) {
@@ -191,10 +231,13 @@ class Board {
     b.innerHTML = icon('check');
     this.el.append(b);
     this.badge = b;
+    haptic('success');
+    requestAnimationFrame(() => FX.burst(this.cellOf(to), 1));
     setTimeout(() => { if (this.badge === b) { b.remove(); this.badge = null; } }, 1600);
   }
 
   shake() {
+    haptic('error');
     this.el.classList.remove('shake');
     void this.el.offsetWidth;
     this.el.classList.add('shake');
@@ -203,8 +246,11 @@ class Board {
   cellOf(i) { return this.cells[this.flip ? 63 - i : i]; }
 
   // Плавно «доезжаем» фигурой с поля from на поле to (и ладьёй при рокировке).
-  animate(m) {
-    const slide = (from, to) => {
+  // Взятая фигура не исчезает мгновенно, а тает и уменьшается на своём поле.
+  animate(m, prevSt) {
+    if (calm()) return;
+    const dur = Math.round(Math.min(260, Math.max(170, 120 + 20 * Math.hypot((m.from & 7) - (m.to & 7), (m.from >> 3) - (m.to >> 3)))));
+    const slide = (from, to, delay = 0) => {
       const pc = this.cellOf(to).querySelector('.piece');
       if (!pc) return;
       const a = this.cellOf(from).getBoundingClientRect(), b = this.cellOf(to).getBoundingClientRect();
@@ -212,11 +258,26 @@ class Board {
       pc.style.translate = `${a.left - b.left}px ${a.top - b.top}px`;
       pc.style.zIndex = 5;
       void pc.offsetWidth;
-      pc.style.transition = 'translate .2s ease-out';
+      pc.style.transition = `translate ${dur}ms cubic-bezier(.25,.8,.3,1) ${delay}ms`;
       pc.style.translate = '0 0';
+      pc.classList.remove('land');
+      clearTimeout(pc.landT);
+      pc.landT = setTimeout(() => { pc.style.zIndex = ''; pc.classList.add('land'); }, dur + delay);
     };
+    if (m.captured && prevSt) {
+      const at = m.ep ? m.to + (prevSt.turn === 'w' ? 8 : -8) : m.to;
+      const p = prevSt.b[at];
+      if (p) {
+        const g = document.createElement('span');
+        g.className = `piece ${C.colorOf(p)} taken`;
+        g.innerHTML = `${GLYPH[p.toLowerCase()]}${VS15}`;
+        g.style.animationDelay = `${Math.round(dur * 0.55)}ms`;
+        this.cellOf(at).append(g);
+        setTimeout(() => g.remove(), dur + 400);
+      }
+    }
     slide(m.from, m.to);
-    if (m.castle) { const [rf, rt] = ROOK_CASTLE[m.to]; slide(rf, rt); }
+    if (m.castle) { const [rf, rt] = ROOK_CASTLE[m.to]; slide(rf, rt, 60); }
   }
 
   squareAt(x, y) {
@@ -320,6 +381,7 @@ class Board {
     const st = this.st;
     const targets = new Set(this.sel === null ? [] : this.moves.filter((m) => m.from === this.sel).map((m) => m.to));
     const checkSq = st && C.inCheck(st) ? st.b.indexOf(st.turn === 'w' ? 'K' : 'k') : -1;
+    const mated = checkSq >= 0 && !this.opts.silent && C.legalMoves(st).length === 0;
     for (let k = 0; k < 64; k++) {
       const i = this.flip ? 63 - k : k;
       const r = i >> 3, f = i & 7;
@@ -327,7 +389,7 @@ class Board {
       if (this.last && (this.last.from === i || this.last.to === i)) cls.push('last');
       if (this.sel === i) cls.push('sel');
       if (this.cur === i) cls.push('cur');
-      if (i === checkSq) cls.push('check');
+      if (i === checkSq) cls.push(mated ? 'check mated' : 'check');
       if (this.marks[i]) cls.push(this.marks[i]);
       const p = st?.b[i];
       if (this.interactive && p && C.colorOf(p) === st.turn && !this.opts.onSquare) cls.push('mine');
@@ -830,14 +892,22 @@ $('#btn-hint').onclick = showHint;
 $('#btn-retry').onclick = startStep;
 $('#btn-next').onclick = () => {
   if (!isLastStep()) { L.i++; startStep(); return; }
+  const sec = SECTIONS.find((x) => x.lessons.includes(L.lesson));
+  const secWas = sec?.lessons.every((l) => progress[l.id]);
   progress[L.lesson.id] = true;
   saveProgress();
+  const secNow = !secWas && sec?.lessons.every((l) => progress[l.id]);
+  const allNow = secNow && ALL_LESSONS.every((l) => progress[l.id]);
+  if (allNow) { S.play('fanfare'); FX.confetti(1.6); setTimeout(() => FX.shower(1.5), 400); }
+  else if (secNow) { S.play('fanfare'); FX.confetti(1.3); }
+  else FX.confetti(0.7);
+  haptic('win');
   track('lesson');
   persistStorage();
   renderSide();
   const idx = ALL_LESSONS.indexOf(L.lesson);
   const next = ALL_LESSONS[idx + 1];
-  ask(`Урок «${L.lesson.title}» пройден`, [
+  ask(allNow ? 'Весь учебник пройден!' : secNow ? `Раздел «${sec.title}» пройден!` : `Урок «${L.lesson.title}» пройден`, [
     { label: 'К урокам', value: 'lessons', cls: 'txt' },
     next ? { label: 'Следующий', value: 'next', cls: 'txt primary' } : { label: 'Сыграть', value: 'play', cls: 'txt primary' },
   ], { cancel: 'lessons' }).then((v) => {
@@ -1150,9 +1220,10 @@ function finishGame() {
     saveGame();
     track('game', { win: res === 'win' });
   }
-  haptic();
+  haptic(res === 'win' ? 'win' : res === 'loss' ? 'error' : 'tap');
   renderSide();
-  setTimeout(() => S.play(res === 'win' ? 'end' : 'error'), s === 'resign' ? 0 : 500);
+  setTimeout(() => S.play(res === 'win' ? 'fanfare' : res === 'draw' ? 'end' : 'error'), s === 'resign' ? 0 : 500);
+  if (res === 'win') setTimeout(() => FX.confetti(1.3), 700);
   const why = s === 'mate' ? (res === 'win' ? 'Ты поставил мат. Отличная партия!' : 'Компьютер поставил мат. Посмотри, где была ошибка, — можно вернуть ходы назад.')
     : s === 'resign' ? 'Ты сдал партию.' : DRAW_MSG[s];
   setTimeout(() => openSheet(`
@@ -1326,6 +1397,55 @@ function renderSoundBtn() {
 $('#side-sound').onclick = toggleSound;
 renderSoundBtn();
 
+// ---------- Оформление и отклик: доска, фигуры, звук, вибрация, анимации ----------
+const LOOK_FEN = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5';
+function showLook() {
+  const sw = BOARDS.map((b) => `<button type="button" class="swatch ${b.id === look.board ? 'on' : ''}" data-act="board" data-v="${b.id}" data-board="${b.id}" aria-pressed="${b.id === look.board}">
+    <i aria-hidden="true"></i><span>${b.name}</span></button>`).join('');
+  const pc = PIECES.map((p) => `<button type="button" class="${p.id === look.pieces ? 'on' : ''}" data-act="pieces" data-v="${p.id}" data-pieces="${p.id}" aria-pressed="${p.id === look.pieces}">
+    <span class="pc-sample ${p.id}" aria-hidden="true"><span class="piece w">♞${VS15}</span><span class="piece b">♞${VS15}</span></span>${p.name}</button>`).join('');
+  const sys = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  openSheet(`
+    <h3 class="sheet-title">Оформление</h3>
+    <div class="look-preview"><div id="look-board" class="board look-board" aria-hidden="true"></div></div>
+    <h4 class="setup-h">Доска</h4>
+    <div class="swatches">${sw}</div>
+    <h4 class="setup-h">Фигуры</h4>
+    <div class="seg piece-seg">${pc}</div>
+    <label class="toggle-row">
+      <span><b>Звуки</b><small>Ходы, взятия, шах, решённые задачи</small></span>
+      <input type="checkbox" class="switch" id="look-sound" ${S.soundOn() ? 'checked' : ''}>
+    </label>
+    <label class="toggle-row">
+      <span><b>Вибрация</b><small>Лёгкий отклик на ходы и ответы</small></span>
+      <input type="checkbox" class="switch" id="look-haptic" ${look.haptic ? 'checked' : ''}>
+    </label>
+    <label class="toggle-row">
+      <span><b>Анимации и конфетти</b><small>${sys ? 'В системе включено «Уменьшить движение» — эффекты выключены' : 'Плавные ходы и праздник за успехи'}</small></span>
+      <input type="checkbox" class="switch" id="look-motion" ${look.motion && !sys ? 'checked' : ''} ${sys ? 'disabled' : ''}>
+    </label>
+    <button class="btn primary big" data-act="done">Готово</button>`, {
+    board: (b) => { look.board = b.dataset.v; saveLook(); haptic(); markOn(b); },
+    pieces: (b) => { look.pieces = b.dataset.v; saveLook(); haptic(); markOn(b); },
+    done: closeSheet,
+  }, 'look');
+  const markOn = (b) => b.parentNode.querySelectorAll('button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+  const st = C.parseFEN(LOOK_FEN);
+  const m = C.legalMoves(st).find((x) => C.uci(x) === 'c4f7');
+  const after = C.makeMove(st, m);
+  const lb = new Board($('#look-board'), { silent: true, coords: false });
+  lb.set(st, { interactive: false });
+  setTimeout(() => { if ($('#look-board')?.isConnected) lb.set(after, { last: m, interactive: false, animate: true }); }, 350);
+  $('#look-sound').onchange = (e) => { S.setSound(e.target.checked); renderSoundBtn(); };
+  $('#look-haptic').onchange = (e) => { look.haptic = e.target.checked; saveLook(); haptic(); };
+  $('#look-motion').onchange = (e) => {
+    look.motion = e.target.checked; saveLook();
+    if (look.motion) FX.burst($('#look-board'), 0.8);
+  };
+}
+$('#side-look').onclick = showLook;
+$('#home-look').onclick = showLook;
+
 // ---------- Кнопки партии ----------
 $('#btn-undo').onclick = () => {
   if ($('#btn-undo').disabled) return;
@@ -1384,6 +1504,7 @@ $('#btn-settings').onclick = () => {
       <input type="checkbox" class="switch" id="sound-sheet" ${S.soundOn() ? 'checked' : ''}>
     </label>
     <button class="btn primary big" data-act="done">Готово</button>
+    <button class="link-btn" data-act="look">Доска, фигуры и эффекты</button>
     <button class="link-btn" data-act="new">Начать новую партию</button>`, {
     level: (b) => {
       G.level = settings.level = +b.dataset.level;
@@ -1391,6 +1512,7 @@ $('#btn-settings').onclick = () => {
       b.parentNode.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
     },
     done: closeSheet,
+    look: showLook,
     new: () => { closeSheet(); location.hash = '#/play/new'; },
   });
   $('#coach-sheet').onchange = (e) => setCoach(e.target.checked);
@@ -1405,6 +1527,7 @@ function startGame() {
   G.id = 0;
   resetGame();
   saveGame();
+  S.play('start');
   if (location.hash !== '#/play') location.hash = '#/play';
   else openPlay();
 }
@@ -2182,6 +2305,8 @@ function pzSolved() {
   pzFeedback((mate ? 'Мат!' : 'Решено!') + (d === null ? '' : ` Рейтинг ${signed(d)}`) + (daily ? ` ${daily}` : ''), 'ok');
   if (daily) checkAch();
   if (Z.set.random) $('#puzzle-step').textContent = `★ ${ratingText()}`;
+  // серия решённых подряд: каждая пятая — маленький салют
+  if (Z.set.random && rating.streak >= 5 && rating.streak % 5 === 0) setTimeout(() => { FX.confetti(0.6); S.play('fanfare'); }, 450);
   pzMeta();
   pzButtons();
   drawPuzzle();
@@ -2277,12 +2402,17 @@ const nDays = (n) => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
 const nPts = (n) => `${n} ${plural(n, 'очко', 'очка', 'очков')}`;
 const pct = (x) => `${Math.round(x * 100)}%`;
 
+const STREAK_MARKS = [3, 7, 14, 30, 50, 100, 200, 365];
 function track(kind, extra) {
   const was = P.goalMet(act, P.dayKey());
   P.record(act, kind, extra);
   saveAct();
   if (!was && P.goalMet(act, P.dayKey())) {
     const n = P.streak(act).n;
+    setTimeout(() => {
+      S.play('goal'); haptic('win'); FX.confetti(1);
+      if (STREAK_MARKS.includes(n)) setTimeout(() => FX.shower(1.2), 500);
+    }, 700);
     setTimeout(() => toast(n > 1 ? `Цель дня выполнена · ${nDays(n)} подряд` : 'Цель дня выполнена',
       { action: 'Прогресс', onAction: go('#/progress') }), 900);
   }
@@ -2318,7 +2448,26 @@ function checkAch(silent = false) {
   if (!got.length) return;
   saveAct();
   if (silent) return;
-  got.slice(0, 2).forEach((x, i) => setTimeout(() => toast(`Достижение: ${x.title}`, { action: 'Смотреть', onAction: go('#/progress') }), 1400 + i * 350));
+  got.slice(0, 3).forEach((x, i) => setTimeout(() => medal(x), 1500 + i * 3400));
+  if (got.length > 3) setTimeout(() => toast(`И ещё ${got.length - 3} ${plural(got.length - 3, 'достижение', 'достижения', 'достижений')}`, { action: 'Смотреть', onAction: go('#/progress') }), 1500 + 3 * 3400);
+}
+
+// Медаль сверху экрана: монета переворачивается, по карточке пробегает блик, вокруг — искры.
+function medal(x) {
+  document.querySelector('.medal-pop')?.remove();
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = 'medal-pop';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<span class="medal-ico">${icon(x.icon || 'medal')}</span>
+    <span class="medal-txt"><small>Новое достижение</small><b>${x.title}</b><span>${x.text}</span></span>`;
+  document.body.append(el);
+  S.play('achieve');
+  haptic('success');
+  setTimeout(() => FX.burst(el.querySelector('.medal-ico'), 1.1), 260);
+  const hide = () => { el.classList.add('closing'); setTimeout(() => el.remove(), 260); };
+  const t = setTimeout(hide, 3100);
+  el.onclick = () => { clearTimeout(t); hide(); location.hash = '#/progress'; };
 }
 
 // Кольцо цели дня
@@ -2626,6 +2775,7 @@ const palette = createPalette({
     A('Случайная задача', 'bolt', '#/puzzle/random', rating.n ? `рейтинг ${rating.r}` : '', 'решать');
     const due = dueIds().length;
     if (due) A('Работа над ошибками', 'repeat', '#/puzzle/review', `${due}`, 'повторение');
+    out.push({ group: 'Действия', title: 'Оформление: доска, фигуры, эффекты', icon: icon('palette'), keywords: 'тема цвет доска фигуры вибрация анимация конфетти настройки', run: showLook });
     out.push({ group: 'Действия', title: S.soundOn() ? 'Выключить звуки' : 'Включить звуки', icon: icon(S.soundOn() ? 'mute' : 'sound'), keywords: 'звук громкость', run: toggleSound });
     out.push({ group: 'Действия', title: 'Горячие клавиши', icon: icon('keyboard'), hint: '?', keywords: 'клавиатура', run: showKeys });
     A('Главная', 'home', '#/');
