@@ -7,6 +7,7 @@ import { SECTIONS } from '../js/lessons.js';
 import { PUZZLE_SETS, EXTRA_PUZZLES } from '../js/puzzles.js';
 import * as R from '../js/rating.js';
 import * as P from '../js/progress.js';
+import * as O from '../js/openings.js';
 import * as AI from '../js/ai.js';
 import * as V from '../js/review.js';
 import * as T from '../js/tablebase.js';
@@ -479,6 +480,49 @@ console.log('\nтренировки');
   const act = P.fresh();
   P.record(act, 'drill', { pts: 4 }, new Date('2026-12-16T12:00').getTime());
   chk(act.days['2026-12-16'].pts === 4 && act.days['2026-12-16'].d === 1, 'забег засчитывается в цель дня');
+}
+
+// ---------------- дебюты ----------------
+// Каждая линия проходит легальными ходами, у каждого хода есть пояснение, лишних пояснений нет.
+console.log('\nдебюты');
+{
+  const check = (c, msg) => (c ? ok(msg) : fail(msg));
+  for (const o of O.OPENINGS) {
+    const used = new Set();
+    o.lines.forEach((l, k) => {
+      try {
+        const steps = O.lineSteps(o, k);
+        const sans = l.moves.split(' ');
+        const silent = steps.filter((x) => !x.note).map((x) => x.san);
+        sans.forEach((_, i) => used.add(sans.slice(0, i + 1).join(' ')));
+        check(!silent.length, `${o.name}: ${l.name} — ${steps.length} полуходов${silent.length ? `, без пояснения: ${silent.join(' ')}` : ''}`);
+      } catch (e) { fail(e.message); }
+    });
+    const orphan = Object.keys(o.notes).filter((k) => !used.has(k));
+    check(!orphan.length, `${o.name}: пояснения без ходов — ${orphan.length ? orphan.join(' | ') : 'нет'}`);
+  }
+  const st = C.parseFEN(O.START_FEN);
+  check(O.moveFromSan(st, 'Nf3') && !O.moveFromSan(st, 'Nf4') && O.ruSan('Nbd7') === 'Кbd7' && O.ruSan('O-O') === 'O-O', 'разбор записи ходов');
+  const T = (key) => new Date(`${key}T15:00`).getTime();
+  const s = O.fresh();
+  const id = 'italian:0';
+  O.learn(s, id, T('2026-12-10'));
+  check(O.dueLines(s, T('2026-12-10')).length === 0 && O.dueLines(s, T('2026-12-11')).length === 1, 'изученная линия ждёт повторения завтра');
+  let r = O.drill(s, id, 0, T('2026-12-10'));
+  check(!r.counted && s.lines[id].s === 0, 'досрочная тренировка без ошибок не сдвигает расписание');
+  r = O.drill(s, id, 0, T('2026-12-11'));
+  check(r.counted && s.lines[id].s === 1 && O.dueLines(s, T('2026-12-13')).length === 0 && O.dueLines(s, T('2026-12-14')).length === 1, 'чистое повторение: следующее через 3 дня');
+  O.drill(s, id, 0, T('2026-12-14')); O.drill(s, id, 0, T('2026-12-21'));
+  check(O.isKnown(s.lines[id]), 'после трёх чистых повторений линия выучена');
+  O.drill(s, id, 2, T('2026-12-22'));
+  check(s.lines[id].s === 0 && O.dueLines(s, T('2026-12-23')).length === 1, 'ошибка возвращает линию на завтра');
+  O.learn(s, 'caro:0', T('2026-12-22'));
+  const sum = O.summary(s);
+  check(sum.sides === 2 && sum.openings === 0 && sum.linesLearned === 2, 'сводка для достижений');
+  check(O.load('{bad').lines && O.load('{"lines":null}').lines, 'испорченные данные не ломают загрузку');
+  const a = P.fresh();
+  P.record(a, 'opening', {}, T('2026-12-10'));
+  check(P.dayOf(a, '2026-12-10').pts === P.POINTS.opening && P.dayOf(a, '2026-12-10').o === 1, 'дебют приносит очки в цель дня');
 }
 
 console.log(failures ? `\n${failures} ошибок` : '\nВсё в порядке');

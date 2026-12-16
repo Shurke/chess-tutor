@@ -2,7 +2,7 @@
 // Только данные и чистые функции (без DOM) — их проверяет test/run.js. Всё хранится локально в браузере.
 
 export const KEY = 'chess-tutor-activity';
-export const POINTS = { puzzle: 1, lesson: 3, game: 3, drill: 2 };
+export const POINTS = { puzzle: 1, lesson: 3, game: 3, drill: 2, opening: 2 };
 export const GOALS = [
   { pts: 5, name: 'Спокойно', text: '≈ 10 минут' },
   { pts: 10, name: 'Регулярно', text: '≈ 20 минут' },
@@ -32,11 +32,12 @@ export const dayOf = (a, key) => a.days[key] ?? { pts: 0, l: 0, p: 0, g: 0, w: 0
 export const today = (a, t = Date.now()) => (a.days[dayKey(t)] ??= { pts: 0, l: 0, p: 0, g: 0, w: 0, goal: a.goal });
 export function setGoal(a, pts) { a.goal = pts; today(a).goal = pts; }
 
-/** Записать занятие: kind — puzzle | lesson | game | drill; extra — { win } или { pts } (очки забега). */
+/** Записать занятие: kind — puzzle | lesson | game | drill | opening; extra — { win } или { pts } (очки забега). */
 export function record(a, kind, extra = {}, t = Date.now()) {
   const d = today(a, t);
   d.pts += extra.pts ?? POINTS[kind];
   if (kind === 'drill') d.d = (d.d || 0) + 1;
+  if (kind === 'opening') d.o = (d.o || 0) + 1;
   if (kind === 'puzzle') d.p++;
   if (kind === 'lesson') d.l++;
   if (kind === 'game') { d.g++; if (extra.win) d.w++; }
@@ -123,6 +124,9 @@ export const ACHIEVEMENTS = [
   { id: 'sprint30', icon: 'bolt', title: 'Молния', text: 'Реши 30 задач в одном спринте', of: (c) => [c.sprintBest ?? 0, 30] },
   { id: 'daily7', icon: 'flame', title: 'Задача дня', text: 'Решай задачу дня 7 дней подряд', of: (c) => [c.dailyStreak ?? 0, 7] },
   { id: 'vision', icon: 'eye', title: 'Зоркий глаз', text: 'Найди 20 клеток за 30 секунд', of: (c) => [c.squaresBest ?? 0, 20] },
+  { id: 'opening1', icon: 'book', title: 'Свой дебют', text: 'Изучи все линии одного дебюта', of: (c) => [c.openings || 0, 1] },
+  { id: 'repertoire', icon: 'columns', title: 'Репертуар', text: 'Изучи хотя бы одну линию за белых и одну за чёрных', of: (c) => [c.sides || 0, 2] },
+  { id: 'lines5', icon: 'repeat', title: 'Дебют назубок', text: 'Доведи 5 линий до «выучена» в повторении', of: (c) => [c.linesKnown || 0, 5] },
   { id: 'learned', icon: 'repeat', title: 'Ошибка исправлена', text: 'Доведи задачу из «Работы над ошибками» до конца', of: (c) => [c.learned, 1] },
 ];
 

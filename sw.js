@@ -1,10 +1,10 @@
 // Офлайн и мгновенный запуск: отвечаем из кэша сразу, а свежую версию тихо докачиваем в фоне
 // (stale-while-revalidate). Обновление видно со следующего открытия; после изменения файлов меняйте VERSION.
-const VERSION = 'chess-tutor-v20';
+const VERSION = 'chess-tutor-v21';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/chess.js', 'js/lessons.js', 'js/puzzles.js', 'js/rating.js',
   'js/icons.js', 'js/palette.js', 'js/sound.js', 'js/engine.js', 'js/engine-worker.js', 'js/progress.js', 'js/tablebase.js',
-  'js/ai.js', 'js/review.js', 'js/drills.js', 'js/arcade.js', 'js/sprint-puzzles.js',
+  'js/ai.js', 'js/review.js', 'js/drills.js', 'js/arcade.js', 'js/sprint-puzzles.js', 'js/openings.js', 'js/openings-ui.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

@@ -10,6 +10,8 @@ import * as P from './progress.js';
 import { LEVELS } from './ai.js';
 import * as V from './review.js';
 import { createArcade } from './arcade.js';
+import * as O from './openings.js';
+import { createOpenings } from './openings-ui.js';
 
 const $ = (s) => document.querySelector(s);
 // Чтение сохранённого: повреждённая запись (или запрет хранилища) не должна ронять приложение при запуске.
@@ -443,6 +445,9 @@ function renderHome() {
   $('#quick-sub').textContent = rating.n ? `Сразу к задаче · рейтинг ${ratingText()}${R.isProvisional(rating) ? ' (примерный)' : ''}` : 'Сразу к задаче твоего уровня';
   $('#puzzles-sub').textContent = (pz ? `Решено ${pz} из ${TOTAL_PZ}` : 'Тренируй глаз: найди лучший ход')
     + (rating.n ? ` · рейтинг ${ratingText()}${R.isProvisional(rating) ? ' (примерный)' : ''}` : '') + (due ? ` · к повторению: ${due}` : '');
+  const os = OP.summary(), odue = OP.dueCount();
+  $('#openings-sub').textContent = !os.linesLearned ? 'Итальянская, Каро-Канн и другие: ходы и их смысл'
+    : `Изучено ${os.linesLearned} из ${O.ALL_LINES.length} линий` + (odue ? ` · к повторению: ${odue}` : '');
   if (!G.states.length) loadGame();
   const live = G.states.length && gameActive();
   renderHero(live, nextL, due);
@@ -471,6 +476,11 @@ function renderHero(live, nextL, due) {
     h = '#/puzzle/review'; kicker = 'Повторение'; title = 'Работа над ошибками'; go = 'Повторить';
     sub = `${due} ${plural(due, 'задача ждёт', 'задачи ждут', 'задач ждут')} повторения`;
     st = C.parseFEN(puzzleAt(set, k).fen);
+  } else if (OP.dueCount()) {
+    const x = OP.firstDue(), n = OP.dueCount(), steps = O.lineSteps(x.o, x.k), at = Math.min(x.o.show ?? 4, steps.length) - 1;
+    h = '#/opening/review'; kicker = 'Повторение'; title = 'Дебюты'; go = 'Повторить';
+    sub = `${n} ${plural(n, 'линия ждёт', 'линии ждут', 'линий ждут')} повторения · ${x.o.name}`;
+    st = steps[at].after; last = steps[at].m; flip = x.o.side === 'b';
   } else if (nextL) {
     const sec = SECTIONS.find((x) => x.lessons.includes(nextL));
     h = `#/lesson/${nextL.id}`; kicker = Object.keys(progress).length ? 'Следующий урок' : 'Начни отсюда'; title = nextL.title; go = 'Начать урок';
@@ -1258,7 +1268,7 @@ document.addEventListener('keydown', (e) => {
 // Коды клавиш (KeyH), а не символы: работают и в русской раскладке.
 const screenId = () => document.querySelector('.screen:not([hidden])')?.id;
 const clickIf = (sel) => { const b = $(sel); if (!b || b.hidden || b.disabled) return false; b.click(); return true; };
-const PARENT = { progress: '#/', lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', arcade: '#/', lesson: '#/lessons', puzzle: '#/puzzles', games: '#/', review: '#/games', drill: '#/arcade' };
+const PARENT = { progress: '#/', lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', arcade: '#/', lesson: '#/lessons', puzzle: '#/puzzles', games: '#/', review: '#/games', drill: '#/arcade', openings: '#/', opening: '#/openings' };
 const SHORTCUTS = {
   all: {
     '?': () => showKeys(),
@@ -1278,8 +1288,9 @@ const SHORTCUTS = {
     KeyN: () => clickIf('#rv-mistake'), KeyB: () => clickIf('#rv-card [data-act="best"]'), KeyR: () => clickIf('#rv-card [data-act="retry"], #rv-card [data-act="from"]'),
     KeyE: () => clickIf('#rv-export') },
   games: { KeyI: () => clickIf('#games-import') },
-  home: { KeyS: () => { location.hash = '#/progress'; }, KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; }, KeyT: () => { location.hash = '#/arcade'; } },
+  home: { KeyS: () => { location.hash = '#/progress'; }, KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; }, KeyT: () => { location.hash = '#/arcade'; }, KeyO: () => { location.hash = '#/openings'; } },
   drill: { Enter: () => AR.enter() },
+  opening: { KeyH: () => clickIf('#op-hint'), KeyR: () => clickIf('#op-retry'), Enter: () => clickIf('#op-next'), KeyN: () => clickIf('#op-next'), ArrowLeft: () => clickIf('#op-back') },
   arcade: { KeyD: () => { location.hash = '#/puzzle/daily'; }, Digit1: () => { location.hash = '#/drill/sprint3'; }, Digit2: () => { location.hash = '#/drill/sprint5'; } },
   welcome: { Digit1: () => pickPlacement(0), Digit2: () => pickPlacement(1), Digit3: () => pickPlacement(2), Digit4: () => pickPlacement(3), Enter: () => clickIf('#welcome-go') },
 };
@@ -1288,7 +1299,8 @@ function pickColor(c) { settings.color = c; saveSettings(); renderSetup(); }
 
 const KEYS = [
   ['Везде', [['⌘K / Ctrl K', 'Поиск и быстрый переход'], ['/', 'Поиск'], ['Esc', 'Назад или закрыть окно'], ['?', 'Эта справка'], ['M', 'Звуки вкл/выкл']]],
-  ['Главная', [['S', 'Прогресс'], ['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия'], ['T', 'Тренировки']]],
+  ['Главная', [['S', 'Прогресс'], ['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия'], ['T', 'Тренировки'], ['O', 'Дебюты']]],
+  ['Дебют', [['H', 'Подсказка (по памяти)'], ['←', 'Ход назад (изучение)'], ['R', 'Заново'], ['Enter', 'Дальше']]],
   ['Тренировки', [['D', 'Задача дня'], ['1 / 2', 'Спринт 3 / 5 минут'], ['Enter', 'Начать забег, ещё раз']]],
   ['Урок и задача', [['H', 'Подсказка'], ['R', 'Заново'], ['Enter', 'Дальше'], ['N', 'Следующая задача / пропустить']]],
   ['Партия', [['U / Backspace / ⌘Z', 'Ход назад'], ['H', 'Подсказка'], ['← →', 'Просмотр ходов'], [',', 'Настройки'], ['N', 'Новая партия']]],
@@ -2254,6 +2266,9 @@ const AR = createArcade({
   recordMiss: (id) => { if (PZ_INDEX.has(id)) recordReview(id, false); },
   onFinish: () => renderSide(),
 });
+// ---------------- Дебюты (js/openings-ui.js) ----------------
+const OP = createOpenings({ Board, icon, glyphIcon, plural, track: (k) => track(k), S, chime, haptic, onChange: () => renderSide() });
+
 const dailyToday = () => { const a = load('chess-tutor-arcade', {}); return a.daily?.key === P.dayKey() ? a.daily.id : null; };
 
 // ---------------- Прогресс и мотивация ----------------
@@ -2295,6 +2310,7 @@ function achCtx() {
     streak: Math.max(P.bestStreak(act), P.streak(act).n), bestRun: act.bestRun,
     wins: Object.values(stats).reduce((n, x) => n + x.w, 0), strongWins: (stats[3]?.w || 0) + (stats[4]?.w || 0), learned: act.learned,
     ...AR.stats(),
+    ...OP.summary(),
   };
 }
 function checkAch(silent = false) {
@@ -2326,6 +2342,8 @@ function planItems() {
   const due = dueIds().length;
   if (due || d.rv) out.push({ done: !due, t: due ? `Повторить ошибки: ${due}` : 'Ошибки повторены', h: due ? '#/puzzle/review' : '#/puzzles', v: due ? `${due}` : '' });
   out.push({ done: AR.dailyDone(), t: AR.dailyDone() ? 'Задача дня решена' : 'Задача дня', h: AR.dailyDone() ? '#/arcade' : '#/puzzle/daily', v: '' });
+  const odue = OP.dueCount();
+  if (odue || d.o) out.push({ done: !odue, t: odue ? `Повторить дебюты: ${odue}` : 'Дебюты повторены', h: odue ? '#/opening/review' : '#/openings', v: odue ? `${odue}` : `+${(d.o || 0) * P.POINTS.opening}` });
   const need = puzzleTarget();
   out.push({ done: d.p >= need, t: `Решить ${need} ${plural(need, 'задачу', 'задачи', 'задач')}`, h: '#/puzzle/random', v: `${Math.min(d.p, need)}/${need}` });
   return out;
@@ -2397,6 +2415,11 @@ function recommendations() {
   for (const w of P.weakThemes(act).filter((x) => x.acc < 0.75).slice(0, 2)) {
     const set = PUZZLE_SETS.find((x) => x.id === w.id);
     if (set) out.push({ ic: null, glyph: set.icon, t: `Тема «${set.title}»`, s: `Без ошибок ${pct(w.acc)} из ${w.n} ${plural(w.n, 'попытки', 'попыток', 'попыток')} — потренируйся на задачах этой темы`, h: `#/puzzle/${set.id}` });
+  }
+  const odue = OP.dueCount();
+  if (odue) out.push({ ic: 'repeat', t: 'Повторение дебютов', s: `${odue} ${plural(odue, 'линия ждёт', 'линии ждут', 'линий ждут')} — повтори, пока не забылись`, h: '#/opening/review' });
+  else if (!OP.summary().linesLearned && ALL_LESSONS.filter((l) => progress[l.id]).length >= 6) {
+    out.push({ ic: null, glyph: '♗', t: 'Первый дебют', s: 'Итальянская партия: понятные ходы и зачем они нужны', h: '#/opening/italian/1' });
   }
   const nextL = nextLesson();
   if (nextL) out.push({ ic: 'book', t: `Урок «${nextL.title}»`, s: `${SECTIONS.find((x) => x.lessons.includes(nextL)).title} · следующий по порядку`, h: `#/lesson/${nextL.id}` });
@@ -2490,6 +2513,16 @@ function lessonsCard() {
   }).join('')}</div>`);
 }
 
+function openingsCard() {
+  if (!OP.summary().linesLearned) return card('openings-card', 'Дебюты', '<p class="pempty">Изучи первую линию — здесь будет видно, какие дебюты ты уже знаешь. <a href="#/openings">К дебютам</a></p>');
+  return card('openings-card', 'Дебюты', `<div class="prows">${O.OPENINGS.map((o) => {
+    const x = OP.stats(o);
+    const seg = (v, c) => (v ? `<i class="${c}" style="flex:${v}"></i>` : '');
+    return `<a class="prow" href="#/openings"><span class="prow-t">${o.name}</span><span class="pbar stack">${seg(x.known, 'w') + seg(x.learned - x.known, 'd') + seg(x.total - x.learned, 'e')}</span><em class="tnum">${x.learned}/${x.total}</em></a>`;
+  }).join('')}</div>
+    <p class="pnote legend"><span><i class="w"></i>Выучено</span><span><i class="d"></i>В повторении</span></p>`);
+}
+
 function gamesCard() {
   const any = LEVELS.some((_, k) => stats[k]);
   if (!any) return card('games-card', 'Партии', '<p class="pempty">Сыграй с компьютером — здесь появятся результаты по каждому сопернику. <a href="#/play/new">Новая партия</a></p>');
@@ -2530,7 +2563,7 @@ function renderProgress() {
     + (rec.length ? card('rec-card', 'Что дальше', `<div class="lesson-list">${rec.map((x) => `
       <a class="lesson-item" href="${x.h}"><span class="lesson-icon">${x.ic ? icon(x.ic) : glyphIcon(x.glyph)}</span>
         <span><div class="t">${x.t}</div><div class="s">${x.s}</div></span><span class="chev">${icon('chev')}</span></a>`).join('')}</div>`) : '')
-    + ratingCard() + themesCard() + lessonsCard() + gamesCard() + achCard() + backupCard();
+    + ratingCard() + themesCard() + lessonsCard() + openingsCard() + gamesCard() + achCard() + backupCard();
   const body = $('#progress-body');
   body.querySelectorAll('[data-goal]').forEach((b) => {
     b.onclick = () => { P.setGoal(act, +b.dataset.goal); saveAct(); checkAch(); renderProgress(); renderSide(); };
@@ -2607,11 +2640,17 @@ const palette = createPalette({
     A('Найди клетку', 'eye', '#/drill/squares', '', 'координаты зрение доски');
     A('Ход конём', 'eye', '#/drill/knight', '', 'конь маршрут зрение доски');
     A('Шахи и взятия', 'eye', '#/drill/checks', '', 'найди все шахи взятия зрение');
+    const odue = OP.dueCount();
+    if (odue) A('Повторение дебютов', 'repeat', '#/opening/review', `${odue}`, 'дебют линии повторить');
+    A('Дебюты', 'book', '#/openings', '', 'дебют начало партии репертуар');
     A('Все уроки', 'book', '#/lessons');
     A('Задачи и этюды', 'puzzle', '#/puzzles');
     for (const s of SECTIONS) for (const l of s.lessons) {
       out.push({ group: 'Уроки', title: l.title, icon: glyphIcon(l.icon), hint: progress[l.id] ? 'пройден' : s.title, keywords: s.title, run: go(`#/lesson/${l.id}`) });
     }
+    for (const o of O.OPENINGS) o.lines.forEach((l, k) => {
+      out.push({ group: 'Дебюты', title: `${o.name}: ${l.name}`, icon: glyphIcon(o.icon), hint: o.side === 'w' ? 'за белых' : 'за чёрных', keywords: 'дебют', run: go(`#/opening/${o.id}/${k + 1}`) });
+    });
     for (const s of PUZZLE_SETS) {
       out.push({ group: 'Задачи', title: s.title, icon: glyphIcon(s.icon), hint: `${setDone(s)}/${s.puzzles.length}`, run: go(`#/puzzle/${s.id}`) });
     }
@@ -2726,7 +2765,7 @@ if (standalone() || engaged()) persistStorage();
 
 // ---------------- Навигация ----------------
 // Глубина экрана: при возврате «наверх» анимация идёт в обратную сторону
-const DEPTH = { '': 0, welcome: 0, progress: 1, lessons: 1, puzzles: 1, play: 1, games: 1, arcade: 1, lesson: 2, puzzle: 2, review: 2, drill: 2 };
+const DEPTH = { '': 0, welcome: 0, progress: 1, lessons: 1, puzzles: 1, play: 1, games: 1, arcade: 1, openings: 1, lesson: 2, puzzle: 2, review: 2, drill: 2, opening: 2 };
 let lastDepth = 0;
 function route() {
   const h = location.hash || '#/';
@@ -2740,6 +2779,7 @@ function route() {
   if (page !== 'play') { clearTimeout(compTimer); G.thinking = false; }
   if (page !== 'lesson') stopLessonTimers();
   if (page !== 'puzzle') clearTimeout(Z.timer);
+  if (page !== 'opening') OP.stop();
   if (page !== 'review') RV.run++; // ушли с разбора — анализ останавливается (продолжится при возврате)
   if (page !== 'drill') AR.leave();
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
@@ -2751,6 +2791,12 @@ function route() {
     if (!G.states.length || (isOver(gameStatus()) && !G.moves.length)) { location.replace('#/play/new'); return; }
     $('#play').hidden = false; openPlay();
   }
+  else if (page === 'openings') { $('#openings').hidden = false; OP.renderList(); }
+  else if (page === 'opening') {
+    const parts = h.split('/');
+    $('#opening').hidden = false;
+    OP.open(id, parts[3] ? +parts[3] - 1 : undefined, parts[4]);
+  }
   else if (page === 'puzzles') { $('#puzzles').hidden = false; renderPuzzleList(); }
   else if (page === 'games') { $('#games').hidden = false; renderGames(); }
   else if (page === 'review') { $('#review').hidden = false; openReview(id); }
@@ -2759,7 +2805,7 @@ function route() {
   else if (page === 'puzzle') { $('#puzzle').hidden = false; openPuzzle(id, h.split('/')[3] ? +h.split('/')[3] - 1 : undefined); }
   else if (page === 'welcome' || needsWelcome()) { $('#welcome').hidden = false; renderWelcome(); }
   else { $('#home').hidden = false; renderHome(); }
-  document.body.dataset.nav = !$('#welcome').hidden ? 'welcome' : page === 'lesson' ? 'lessons' : page === 'puzzle' ? (id === 'random' ? 'random' : id === 'daily' ? 'arcade' : 'puzzles') : page === 'review' ? 'games' : page === 'drill' ? 'arcade' : page || 'home';
+  document.body.dataset.nav = !$('#welcome').hidden ? 'welcome' : page === 'lesson' ? 'lessons' : page === 'puzzle' ? (id === 'random' ? 'random' : id === 'daily' ? 'arcade' : 'puzzles') : page === 'review' ? 'games' : page === 'drill' ? 'arcade' : page === 'opening' ? 'openings' : page || 'home';
   renderSide();
   window.scrollTo(0, 0);
   $('#main').scrollTop = 0;
@@ -2779,6 +2825,9 @@ function renderSide() {
   $('#side-due').classList.toggle('badge', !!due);
   const sb = AR.stats().sprintBest;
   $('#side-arcade').textContent = sb ? `${sb}` : '';
+  const odue = OP.dueCount();
+  $('#side-openings').textContent = odue ? `${odue}` : '';
+  $('#side-openings').classList.toggle('badge', !!odue);
   if (!G.states.length) loadGame();
   $('#side-play').textContent = G.states.length > 1 && gameActive() ? 'идёт' : '';
   $('#side-games').textContent = archive.length ? `${archive.length}` : '';

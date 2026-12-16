@@ -494,14 +494,14 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
   .toolbar { grid-column: 2; grid-row: 6; padding: 8px 0; }
   .player, .move-strip, .toolbar { width: 100%; }
   /* Урок и задача на телефоне боком: доска во всю высоту слева, текст и кнопки справа */
-  #lesson:not([hidden]), #puzzle:not([hidden]), #drill:not([hidden]) { display: grid; max-width: none; padding: 6px 12px; column-gap: 16px;
+  #lesson:not([hidden]), #puzzle:not([hidden]), #drill:not([hidden]), #opening:not([hidden]) { display: grid; max-width: none; padding: 6px 12px; column-gap: 16px;
     grid-template-columns: auto minmax(240px, 1fr); grid-template-rows: auto auto auto auto auto 1fr; align-content: start; }
-  #lesson > *, #puzzle > *, #drill > * { grid-column: 2; }
-  #lesson .board-wrap, #puzzle .board-wrap, #drill .board-wrap { grid-column: 1; grid-row: 1 / -1; margin: 0; align-self: center; }
-  #lesson .board, #puzzle .board, #drill .board { --size: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12px); min-width: 0; min-height: 0; }
-  #lesson .text-card, #puzzle .text-card, #drill .text-card { min-height: 0; }
-  #lesson .feedback, #puzzle .feedback, #drill .feedback { margin: 8px 2px 4px; text-align: left; min-height: 0; }
-  #lesson .actions, #puzzle .actions, #drill .actions { margin-top: 4px; }
+  #lesson > *, #puzzle > *, #drill > *, #opening > * { grid-column: 2; }
+  #lesson .board-wrap, #puzzle .board-wrap, #drill .board-wrap, #opening .board-wrap { grid-column: 1; grid-row: 1 / -1; margin: 0; align-self: center; }
+  #lesson .board, #puzzle .board, #drill .board, #opening .board { --size: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12px); min-width: 0; min-height: 0; }
+  #lesson .text-card, #puzzle .text-card, #drill .text-card, #opening .text-card { min-height: 0; }
+  #lesson .feedback, #puzzle .feedback, #drill .feedback, #opening .feedback { margin: 8px 2px 4px; text-align: left; min-height: 0; }
+  #lesson .actions, #puzzle .actions, #drill .actions, #opening .actions { margin-top: 4px; }
 }
 
 /* ================= Широкий экран: окно приложения с боковой панелью ================= */
@@ -553,18 +553,18 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
   #home .play-card small { font-size: 13.5px; }
 
   /* Урок и задача: доска слева, пояснения и кнопки справа */
-  #lesson:not([hidden]), #puzzle:not([hidden]), #drill:not([hidden]) { max-width: 1180px; display: grid; column-gap: 28px; align-content: start;
+  #lesson:not([hidden]), #puzzle:not([hidden]), #drill:not([hidden]), #opening:not([hidden]) { max-width: 1180px; display: grid; column-gap: 28px; align-content: start;
     grid-template-columns: auto minmax(280px, 360px); grid-template-rows: auto auto auto auto auto 1fr;
     --bsize: min(100dvh - 120px, 100vw - 236px - 10px - 64px - 28px - 360px, 760px); }
-  #lesson > *, #puzzle > *, #drill > * { grid-column: 2; }
-  #lesson .bar-top, #puzzle .bar-top, #drill .bar-top { grid-column: 1 / -1; margin-bottom: 8px; }
-  #lesson .board-wrap, #puzzle .board-wrap, #drill .board-wrap { grid-column: 1; grid-row: 2 / -1; margin: 0; }
-  #lesson .board, #puzzle .board, #drill .board { --size: var(--bsize); }
+  #lesson > *, #puzzle > *, #drill > *, #opening > * { grid-column: 2; }
+  #lesson .bar-top, #puzzle .bar-top, #drill .bar-top, #opening .bar-top { grid-column: 1 / -1; margin-bottom: 8px; }
+  #lesson .board-wrap, #puzzle .board-wrap, #drill .board-wrap, #opening .board-wrap { grid-column: 1; grid-row: 2 / -1; margin: 0; }
+  #lesson .board, #puzzle .board, #drill .board, #opening .board { --size: var(--bsize); }
   #lesson .dots { margin-top: 0; }
-  #lesson .text-card, #puzzle .text-card, #drill .text-card { align-items: flex-start; min-height: 0; padding: 16px 18px; }
-  #lesson .text-card p, #puzzle .text-card p, #drill .text-card p { font-size: 16.5px; line-height: 1.5; }
-  #lesson .feedback, #puzzle .feedback, #drill .feedback { text-align: left; margin: 14px 2px 2px; }
-  #lesson .actions, #puzzle .actions, #drill .actions { flex-wrap: wrap; }
+  #lesson .text-card, #puzzle .text-card, #drill .text-card, #opening .text-card { align-items: flex-start; min-height: 0; padding: 16px 18px; }
+  #lesson .text-card p, #puzzle .text-card p, #drill .text-card p, #opening .text-card p { font-size: 16.5px; line-height: 1.5; }
+  #lesson .feedback, #puzzle .feedback, #drill .feedback, #opening .feedback { text-align: left; margin: 14px 2px 2px; }
+  #lesson .actions, #puzzle .actions, #drill .actions, #opening .actions { flex-wrap: wrap; }
   #puzzle .credit { text-align: left; margin-left: 2px; }
 
   /* Настройки партии */
@@ -1019,3 +1019,33 @@ svg.arrows .played { fill: rgba(200, 55, 43, .6); }
 .miss-chip { font: inherit; font-size: 14px; padding: 7px 12px; border-radius: 99px; border: 0; cursor: pointer; color: var(--ink-2);
   background: var(--card); box-shadow: var(--hi), var(--e1); }
 .miss-chip.on { color: #fff; background: linear-gradient(var(--accent-hi), var(--accent)); box-shadow: var(--hi-acc); }
+
+/* ================= Дебюты ================= */
+.seg[hidden] { display: none; }
+#openings .setup-h { margin: 22px 4px 0; }
+.op-card { margin-top: 8px; }
+.op-head { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
+.board.mini-board.op-mini { --size: 76px; border-radius: 6px; }
+.op-head-t { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
+.op-head-t b { font-size: 17px; letter-spacing: -.01em; }
+.op-head-t small { font-size: 13px; line-height: 1.4; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.op-head .section-count { align-self: flex-start; }
+.op-head .section-count.is-full { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+.op-line .op-go { margin-left: auto; font-size: 13px; font-weight: 650; color: var(--accent); white-space: nowrap; }
+.op-line.is-due .lesson-icon { color: #fff; background: linear-gradient(var(--accent-hi), var(--accent)); box-shadow: var(--hi-acc); }
+.op-line.is-done .lesson-icon, .op-line.is-learning .lesson-icon { color: var(--accent); }
+.op-mode { width: min(100%, 560px); margin: 2px auto 10px; }
+.op-text p { display: flex; flex-direction: column; gap: 6px; }
+.op-prev { color: var(--muted); font-size: 14.5px; line-height: 1.4; }
+.op-prev b { color: var(--ink); font-weight: 650; }
+.op-moves { margin-top: 6px; }
+.op-moves .mv.mine { font-weight: 600; }
+.op-moves .op-q { color: var(--muted); }
+.pbar .e, .legend .e { background: transparent; }
+@media (min-width: 960px) {
+  #op-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }
+  #op-list .setup-h { grid-column: 1 / -1; }
+  #opening .op-mode { margin: 0 0 10px; width: 100%; }
+  #opening .op-moves { width: 100%; margin: 10px 0 0; padding: 0; -webkit-mask-image: none; mask-image: none; flex-wrap: wrap; height: auto; row-gap: 2px; }
+}
+#opening .op-moves { grid-row: auto; grid-column: 2; }

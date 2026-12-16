@@ -254,12 +254,54 @@ console.log('Урок: «Заново» отменяет ответ соперн
   } else ok(`шаг ${found.i + 1} урока ${found.id} недоступен без решения предыдущих — проверка пропущена`);
 }
 
+console.log('Дебюты: изучение, проверка по памяти, повторение');
+{
+  const p = await page(devices['iPhone 13'], KNOWN);
+  await p.goto(URL0 + '#/openings');
+  check(await p.locator('#op-list .op-line').count() >= 10, 'список линий дебютов');
+  // линия за чёрных: белые ходят первыми сами, ход ученика подсвечен
+  await go(p, '#/opening/caro/1');
+  const line = await p.evaluate(async () => {
+    const O = await import('./js/openings.js');
+    return O.lineSteps(O.OPENINGS.find((o) => o.id === 'caro'), 0).map((x) => [x.m.from, x.m.to].map((i) => 'abcdefgh'[i & 7] + (8 - (i >> 3))));
+  });
+  const tap = (sq) => p.click(`#op-board [aria-label^="${sq},"]`);
+  await p.waitForTimeout(800);
+  check(await p.evaluate(() => document.querySelector('#op-board .hintsq') !== null), 'в изучении ход подсвечен');
+  await tap('a7'); await tap('a6');
+  check((await p.textContent('#op-feedback')).includes('В этой линии играют'), 'неверный ход не проходит');
+  for (let i = 1; i < line.length; i += 2) {
+    await tap(line[i][0]); await tap(line[i][1]);
+    await p.waitForTimeout(i < line.length - 1 ? 760 : 200);
+  }
+  check((await p.textContent('#op-feedback')).includes('Линия изучена'), 'линия изучена до конца');
+  const rec = await p.evaluate(() => JSON.parse(localStorage.getItem('chess-tutor-openings')).lines['caro:0']);
+  check(rec && rec.s === 0 && rec.due > Date.now(), 'линия встала в повторение на завтра');
+  check(await p.evaluate(() => JSON.parse(localStorage.getItem('chess-tutor-activity')).days[Object.keys(JSON.parse(localStorage.getItem('chess-tutor-activity')).days)[0]].o === 1), 'очки в цель дня');
+  // наступило время повторения: на главной и в плане дня
+  await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('chess-tutor-openings')); s.lines['caro:0'].due = Date.now() - 1000; localStorage.setItem('chess-tutor-openings', JSON.stringify(s)); });
+  await p.reload();
+  await go(p, '#/');
+  check((await p.textContent('#today')).includes('Повторить дебюты: 1'), 'повторение дебютов в плане дня');
+  await go(p, '#/opening/review');
+  await p.waitForTimeout(800);
+  check(await p.evaluate(() => !document.querySelector('#op-board .hintsq') && document.querySelector('#op-mode').hidden), 'по памяти — без подсветки');
+  for (let i = 1; i < line.length; i += 2) {
+    await tap(line[i][0]); await tap(line[i][1]);
+    await p.waitForTimeout(i < line.length - 1 ? 760 : 200);
+  }
+  check((await p.textContent('#op-feedback')).includes('Без ошибок'), 'повторение без ошибок засчитано');
+  const rec2 = await p.evaluate(() => JSON.parse(localStorage.getItem('chess-tutor-openings')).lines['caro:0']);
+  check(rec2.s === 1 && rec2.due - Date.now() > 2 * 864e5, 'следующее повторение через 3 дня');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+}
+
 console.log('Вёрстка: нет горизонтальной прокрутки');
 for (const [name, opts] of [['iPhone SE', devices['iPhone SE']], ['iPhone 13', devices['iPhone 13']], ['iPhone 13 боком', devices['iPhone 13 landscape']], ['десктоп', { viewport: { width: 1280, height: 800 } }]]) {
   const p = await page(opts, KNOWN);
   await p.goto(URL0);
   const bad = [];
-  for (const h of ['#/welcome', '#/', '#/lessons', '#/lesson/board', '#/puzzles', '#/puzzle/random', '#/puzzle/fork', '#/play/new', '#/arcade', '#/drill/sprint3', '#/drill/squares']) {
+  for (const h of ['#/welcome', '#/', '#/lessons', '#/lesson/board', '#/puzzles', '#/puzzle/random', '#/puzzle/fork', '#/play/new', '#/arcade', '#/drill/sprint3', '#/drill/squares', '#/openings', '#/opening/italian/1', '#/opening/sicilian/2/drill']) {
     await go(p, h);
     if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) bad.push(h);
   }
