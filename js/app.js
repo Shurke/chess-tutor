@@ -1763,7 +1763,7 @@ function terminalA(k) {
 }
 
 let rvFrame = 0;
-const redrawSoon = () => { if (!rvFrame) rvFrame = requestAnimationFrame(() => { rvFrame = 0; if (!$('#review').hidden) drawReview(); }); };
+const redrawSoon = () => { if (!rvFrame) rvFrame = requestAnimationFrame(() => { rvFrame = 0; if (!$('#review').hidden && !LP.shown) drawReview(); }); };
 
 async function runAnalysis() {
   const run = ++RV.run, e = RV.e, n = RV.states.length;
@@ -1811,6 +1811,7 @@ function sideName(c) {
 }
 
 function drawReview(animate = false) {
+  stopLine(); LP.shown = false;
   const { states, moves, A, J, k } = RV;
   const n = moves.length;
   const done = A.filter(Boolean).length;
@@ -1863,7 +1864,9 @@ function drawReview(animate = false) {
     card.innerHTML = `<div class="rv-head">${badge}<b>${num} ${V.san(states[k - 1], m)}${cls && SYM[cls] ? SYM[cls] : ''}</b>
         ${cls ? `<span class="rv-cls ${cls}">${V.CLASSES[cls].name}</span>` : ''}<span class="rv-eval tnum">${ev}</span></div>
       <p class="rv-text">${j ? (RV.e.imported ? '' : j.color === RV.e.human ? '' : '<span class="rv-by">Ход компьютера. </span>') + esc(j.text) : '<span class="muted">Компьютер ещё не дошёл до этого хода…</span>'}</p>
-      ${legendHtml(j)}${actionsHtml(j)}`;
+      ${legendHtml(j)}${pvHtml(j)}${actionsHtml(j)}`;
+    const alt = rvAlt();
+    if (alt && $('#rv-card .line-play')) linePlayer(rvBoard, states[k - 1], A[k - 1].pv?.length ? A[k - 1].pv : [A[k - 1].b], card, () => drawReview());
   }
 
   // список ходов
@@ -1901,6 +1904,23 @@ function legendHtml(j) {
     + `<span class="lg best"><i></i>${esc(alt.bestSan)} — сильнее</span></div>`;
 }
 
+// лучший вариант движка с кнопкой «Показать на доске»
+function pvHtml(j) {
+  const alt = rvAlt();
+  if (!alt || !j || j.cls === 'best' || j.cls === 'forced') return '';
+  const a = RV.A[RV.k - 1], off = RV.states[0].turn === 'b' ? 1 : 0;
+  let st = RV.states[RV.k - 1], ply = RV.k - 1 + off;
+  const items = [];
+  for (const u of (a.pv?.length ? a.pv : [a.b]).slice(0, 8)) {
+    const m = V.fromUci(st, u);
+    if (!m) break;
+    const num = ply % 2 === 0 ? `${ply / 2 + 1}. ` : items.length ? '' : `${Math.floor(ply / 2) + 1}… `;
+    items.push(`<li class="${st.turn === RV.states[RV.k - 1].turn ? 'mine' : 'opp'}"><b>${num}${esc(V.san(st, m))}</b></li>`);
+    st = C.makeMove(st, m); ply++;
+  }
+  return `<div class="rv-pv"><span class="rv-pv-t">Лучший вариант</span><ol class="ex-line">${items.join('')}</ol>${X.LINE_CONTROLS}</div>`;
+}
+
 function actionsHtml(j) {
   const k = RV.k;
   const bad = j && V.BAD.has(j.cls);
@@ -1917,6 +1937,7 @@ function actionsHtml(j) {
 }
 
 $('#rv-card').addEventListener('click', (e) => {
+  if (e.target.closest('[data-lp]')) RV.touched = true;
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
@@ -2378,6 +2399,7 @@ function pzSolved() {
 // После решения: почему ход лучший (идея, вариант с пометками, карта мата) и чем плох неверный ход ученика.
 function pzExplain(wrong) {
   const box = $('#pz-explain');
+  stopLine();
   drawArrows(pzBoard, []);
   const src = Z.set.review ? Z.set.src[Z.k] : Z.set;
   if (!Z.solved || src.study || !Z.base || !Z.line.length) { box.hidden = true; box.innerHTML = ''; return; }
@@ -2387,9 +2409,11 @@ function pzExplain(wrong) {
   let why = null;
   const paint = () => {
     if (run !== Z.exRun) return;
-    box.innerHTML = X.toHTML(ex, { wrong: why });
+    stopLine();
+    box.innerHTML = X.toHTML(ex, { wrong: why, play: true });
     box.hidden = false;
     mateMap(pzBoard, ex.mate, box);
+    linePlayer(pzBoard, Z.base, Z.line, box, () => { drawPuzzle(); drawArrows(pzBoard, []); mateMap(pzBoard, ex.mate, box); });
   };
   paint();
   // итог без мата и без выигрыша материала — оценим конечную позицию движком
@@ -2409,6 +2433,59 @@ function pzExplain(wrong) {
       if (text) { why = { title, text: prefix + text }; paint(); }
     });
   }
+}
+
+// Проигрывание варианта на доске по кнопке: ходы по очереди с анимацией, текущий ход подсвечен в списке,
+// нажатие на ход в списке — сразу к нему, «Вернуть позицию» — назад к тому, что было на доске.
+const LP = { run: 0, timer: 0, shown: false };
+function stopLine() { LP.run++; clearTimeout(LP.timer); }
+function linePlayer(board, start, ucis, box, restore) {
+  const play = box.querySelector('[data-lp="play"]'), back = box.querySelector('[data-lp="back"]');
+  if (!play) return;
+  const states = [start], moves = [];
+  for (const u of ucis) {
+    const m = V.fromUci(states.at(-1), u);
+    if (!m) break;
+    moves.push(m); states.push(C.makeMove(states.at(-1), m));
+  }
+  if (!moves.length) { play.parentElement.remove(); return; }
+  const items = [...box.querySelectorAll('.ex-line li')];
+  let i = 0, playing = false;
+  const label = () => { play.innerHTML = `${icon(playing ? 'pause' : 'play')}${playing ? 'Пауза' : i >= moves.length ? 'Ещё раз' : i ? 'Дальше' : 'Показать на доске'}`; };
+  const show = (k, animate) => {
+    i = k; LP.shown = true;
+    drawArrows(board, []);
+    board.set(states[k], { last: k ? moves[k - 1] : null, interactive: false, animate });
+    items.forEach((li, n) => li.classList.toggle('cur', n === k - 1));
+    back.hidden = false;
+    label();
+  };
+  const tick = (run) => {
+    if (run !== LP.run || !box.isConnected) return;
+    if (i >= moves.length) { playing = false; label(); return; }
+    show(i + 1, true);
+    LP.timer = setTimeout(() => tick(run), 950);
+  };
+  const stop = () => { stopLine(); playing = false; label(); };
+  play.onclick = () => {
+    if (playing) { stop(); return; }
+    stopLine();
+    playing = true;
+    if (i >= moves.length || i === 0) { show(0, false); }
+    LP.timer = setTimeout(() => tick(LP.run), i === 0 ? 350 : 0);
+    label();
+  };
+  back.onclick = () => {
+    stop(); i = 0; label(); back.hidden = true; LP.shown = false;
+    items.forEach((li) => li.classList.remove('cur'));
+    restore();
+  };
+  items.forEach((li, n) => {
+    if (n >= moves.length) return;
+    li.classList.add('tap');
+    li.addEventListener('click', () => { stop(); show(n + 1, true); label(); });
+  });
+  label();
 }
 
 // Карта мата на доске: стрелки от фигур, которые держат поля вокруг короля. Нажатие на поле в списке — только его стрелки.
@@ -2685,7 +2762,7 @@ function renderCoachCard() {
 }
 
 const COACH = createCoach({
-  Board, icon, plural, S, chime, haptic, E, drawArrows, mateMap,
+  Board, icon, plural, S, chime, haptic, E, drawArrows, mateMap, linePlayer, stopLine,
   track: (k) => track(k),
   trainer: () => trainer, save: saveTrainer, data: coachData,
   gameExists: (id) => archive.some((e) => e.id === id),
@@ -3205,6 +3282,7 @@ if (standalone() || engaged()) persistStorage();
 const DEPTH = { '': 0, welcome: 0, coach: 1, progress: 1, lessons: 1, puzzles: 1, play: 1, games: 1, arcade: 1, openings: 1, lesson: 2, puzzle: 2, review: 2, drill: 2, opening: 2 };
 let lastDepth = 0;
 function route() {
+  stopLine();
   const h = location.hash || '#/';
   const depth = DEPTH[h.split('/')[1] || ''] ?? 0;
   document.body.classList.toggle('back-nav', depth < lastDepth);

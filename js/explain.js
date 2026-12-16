@@ -423,6 +423,9 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
  * Карточка объяснения (HTML-строка). ex — результат explainLine; opts.wrong — «почему не мой ход»
  * ({ title, text }); opts.title — заголовок; opts.extra — дополнительный абзац (уже готовый HTML).
  */
+/** Кнопки проигрывания варианта на доске (обработчики вешает интерфейс). */
+export const LINE_CONTROLS = '<div class="line-play"><button class="btn ghost" data-lp="play">Показать на доске</button><button class="btn ghost" data-lp="back" hidden>Вернуть позицию</button></div>';
+
 export function toHTML(ex, opts = {}) {
   if (!ex) return '';
   const steps = ex.steps.map((x, k) => `<li class="${x.mine ? 'mine' : 'opp'}" data-k="${k}"><b>${esc(k === 0 || x.num.endsWith('.') ? x.num + ' ' : '')}${esc(x.san)}</b>${x.note ? ` <span>${esc(x.note)}</span>` : ''}</li>`).join('');
@@ -440,7 +443,7 @@ export function toHTML(ex, opts = {}) {
   return `<div class="card ex-card">
     <h3 class="ex-title">${esc(opts.title || 'Почему этот ход лучший')}</h3>
     ${ex.lead ? `<p class="ex-lead">${esc(ex.lead)}</p>` : ''}
-    ${ex.steps.length > 1 ? `<ol class="ex-line">${steps}</ol>` : ''}
+    ${ex.steps.length > 1 ? `<ol class="ex-line">${steps}</ol>${opts.play ? LINE_CONTROLS : ''}` : ''}
     ${mate}
     ${opts.wrong ? `<p class="ex-wrong"><b>${esc(opts.wrong.title)}</b> ${esc(opts.wrong.text)}</p>` : ''}
     ${opts.extra || ''}

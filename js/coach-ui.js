@@ -6,7 +6,7 @@ import * as V from './review.js';
 import * as K from './coach.js';
 import * as X from './explain.js';
 
-export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArrows, mateMap, track, trainer, save, data, gameExists, onChange }) {
+export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArrows, mateMap, linePlayer, stopLine, track, trainer, save, data, gameExists, onChange }) {
   const $ = (s) => document.querySelector(s);
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -175,6 +175,7 @@ export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArro
     T.r = trainer().mist[T.id];
     T.st = C.parseFEN(T.r.fen);
     T.me = T.st.turn;
+    stopLine();
     T.clean = true; T.errs = 0; T.hint = 0; T.solved = false; T.busy = false;
     board.flip = T.me === 'b';
     const played = V.fromUci(T.st, T.r.u);
@@ -283,15 +284,18 @@ export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArro
       title: isBest ? 'Почему этот ход лучший' : 'Почему твой ход тоже хорош',
       wrong: T.r.why ? { title: `Почему не ${played ? V.san(T.st, played) : T.r.u}?`, text: T.r.why } : null,
       extra: gameExists(T.r.g) ? `<a class="link-btn cm-game" href="#/review/${T.r.g}">Открыть разбор этой партии</a>` : '',
+      play: true,
     }).replace('class="card ex-card"', 'class="card ex-card cm-explain"');
-    if (ex?.mate) mateMap(board, ex.mate, $('#cm-more'));
-    else {
+    const arrows = () => {
+      if (ex?.mate) { mateMap(board, ex.mate, $('#cm-more')); return; }
       // твой ход из партии (красная) и лучший ход (зелёная)
       const arr = [];
       if (played && C.uci(played) !== u) arr.push({ from: played.from, to: played.to, cls: 'played blunder' });
       if (best && !isBest) arr.push({ from: best.from, to: best.to, cls: 'best' });
       drawArrows(board, arr);
-    }
+    };
+    arrows();
+    linePlayer(board, T.st, pv.slice(0, 9), $('#cm-more'), () => { board.set(after, { last: m, interactive: false }); drawArrows(board, []); arrows(); });
     buttons();
     onChange?.();
   }
@@ -303,6 +307,7 @@ export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArro
   }
 
   function finish(empty) {
+    stopLine();
     T.id = null;
     drawArrows(board, []);
     const ms = K.mistakeStats(trainer());

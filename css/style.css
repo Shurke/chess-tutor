@@ -1290,6 +1290,15 @@ html[data-pieces] .mini-board .piece { -webkit-text-stroke-width: .6px; filter: 
 .ex-line li { font-size: 13.5px; line-height: 1.35; padding: 4px 9px; border-radius: 10px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--hair); }
 .ex-line li.mine { background: var(--accent-soft); box-shadow: none; }
 .ex-line li b { font-weight: 700; white-space: nowrap; }
+.ex-line li.tap { cursor: pointer; transition: background .15s, box-shadow .15s; }
+.ex-line li.cur { background: var(--accent); color: #fff; box-shadow: none; }
+.ex-line li.cur span { color: rgba(255, 255, 255, .85); }
+.line-play { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.line-play .btn { flex: 1 1 auto; min-height: 40px; padding: 8px 14px; font-size: 14px; gap: 6px; }
+.line-play .btn .ico { font-size: 16px; }
+.rv-pv { margin: 10px 0 0; }
+.rv-pv-t { display: block; font-size: 13px; color: var(--muted); margin: 0 0 2px; }
+.rv-pv .line-play { margin: 0; }
 .ex-line li span { color: var(--muted); }
 .ex-mate { border-top: 1px solid var(--hair); padding-top: 10px; margin-top: 4px; }
 .ex-sq { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }

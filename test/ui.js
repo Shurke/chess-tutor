@@ -420,6 +420,13 @@ console.log('Тренер');
   check(!(await p.isHidden('#cm-next')) && (await p.textContent('#cm-feedback')).includes('вернётся завтра'), 'верный ход найден, позиция вернётся завтра');
   const rec = await p.evaluate((id) => JSON.parse(localStorage.getItem('chess-tutor-trainer')).mist[id], first[0]);
   check(rec.n === 1 && rec.st === 0 && rec.due > Date.now(), 'результат записан в повторение');
+  if (await p.locator('#cm-more [data-lp="play"]').count()) {
+    await p.click('#cm-more [data-lp="play"]');
+    await p.waitForTimeout(1400);
+    check(await p.locator('#cm-more .ex-line li.cur').count() === 1, 'вариант тренера проигрывается на доске');
+    await p.click('#cm-more [data-lp="back"]');
+    check(!(await p.locator('#cm-more .ex-line li.cur').count()) && await p.isHidden('#cm-more [data-lp="back"]'), 'и возвращается к позиции');
+  }
   check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
 }
 
@@ -491,6 +498,15 @@ console.log('Разбор партии');
   check(await p.locator('#rv-board svg.arrows .played.blunder').count() === 1 && await p.locator('#rv-board svg.arrows .best').count() === 1,
     'на грубой ошибке стрелки: сыгранный ход и ход сильнее');
   check(/Кf6 — сыграно.*— сильнее/s.test(await p.locator('#rv-card .rv-legend').innerText()), 'подпись к стрелкам называет ходы');
+  const fen0 = await p.evaluate(() => document.querySelector('#rv-board').innerText);
+  await p.click('#rv-card [data-lp="play"]');
+  await p.waitForTimeout(1500);
+  check(await p.locator('#rv-card .ex-line li.cur').count() === 1, 'лучший вариант проигрывается на доске, текущий ход подсвечен');
+  check(await p.locator('#rv-board svg.arrows').count() === 0, 'во время показа варианта стрелки убраны');
+  await p.click('#rv-card [data-lp="back"]');
+  await p.waitForTimeout(200);
+  check(await p.locator('#rv-board svg.arrows .best').count() === 1 && !(await p.locator('#rv-card .ex-line li.cur').count()), '«Вернуть позицию» возвращает ход партии со стрелками');
+  check(fen0 === await p.evaluate(() => document.querySelector('#rv-board').innerText), 'позиция на доске прежняя');
   await p.click('#rv-moves [data-ply="1"]');
   await p.waitForTimeout(200);
   check(await p.locator('#rv-board svg.arrows').count() === 0, 'на хорошем ходе стрелок нет');
