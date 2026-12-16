@@ -2,6 +2,7 @@
 // в основном потоке (результат тот же, просто без фона).
 import * as C from './chess.js';
 import * as AI from './ai.js';
+import * as T from './tablebase.js';
 
 let worker = null;
 let seq = 0;
@@ -48,3 +49,9 @@ export const levelMove = async (st, level, history = []) =>
 export const analyse = (st, opts, history = []) => run('analyse', [st, opts, history], () => AI.analyse(st, opts, history));
 export const best = async (st, opts, history = []) => native(st, (await analyse(st, opts, history)).move);
 export const blunder = (st, m) => run('blunder', [st, m], () => C.blunder(st, m));
+// Эндшпильная база (король + ферзь, ладья или пешка против короля): первая оценка строит таблицу (~1 с).
+export const tbAnalyse = (st) => run('tbAnalyse', [st], () => T.analyse(st));
+export const tbReply = async (st) => {
+  const u = await run('tbReply', [st], () => T.reply(st));
+  return C.legalMoves(st).find((m) => C.uci(m) === u) || null;
+};
