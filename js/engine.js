@@ -1,6 +1,7 @@
 // Асинхронный доступ к движку: считаем в Web Worker, а если модульные воркеры не поддерживаются —
 // в основном потоке (результат тот же, просто без фона).
 import * as C from './chess.js';
+import * as AI from './ai.js';
 
 let worker = null;
 let seq = 0;
@@ -37,8 +38,13 @@ function run(op, args, fallback) {
   });
 }
 
-// Ход из воркера — копия; возвращаем «родной» объект хода из списка легальных.
-const native = (st, m) => (m ? C.legalMoves(st).find((x) => C.uci(x) === C.uci(m)) || null : null);
+// Ход из воркера приходит строкой UCI; возвращаем «родной» объект хода из списка легальных.
+const native = (st, u) => (u ? C.legalMoves(st).find((x) => C.uci(x) === u) || null : null);
 
-export const bestMove = async (st, depth, noise) => native(st, await run('bestMove', [st, depth, noise], () => C.bestMove(st, depth, noise)));
+// Ход компьютера на уровне level (0…4). history — предыдущие позиции партии (повторения, правило 50 ходов).
+export const levelMove = async (st, level, history = []) =>
+  native(st, await run('levelMove', [st, level, history], () => AI.levelMove(st, level, history)));
+// Анализ позиции: { move, score, mate, pv, depth }
+export const analyse = (st, opts, history = []) => run('analyse', [st, opts, history], () => AI.analyse(st, opts, history));
+export const best = async (st, opts, history = []) => native(st, (await analyse(st, opts, history)).move);
 export const blunder = (st, m) => run('blunder', [st, m], () => C.blunder(st, m));

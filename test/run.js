@@ -7,6 +7,8 @@ import { SECTIONS } from '../js/lessons.js';
 import { PUZZLE_SETS, EXTRA_PUZZLES } from '../js/puzzles.js';
 import * as R from '../js/rating.js';
 import * as P from '../js/progress.js';
+import * as AI from '../js/ai.js';
+import * as V from '../js/review.js';
 
 let failures = 0;
 const fail = (msg) => { failures++; console.log(`  ✗ ${msg}`); };
@@ -305,6 +307,74 @@ console.log('\nпрогресс');
   let err = '';
   try { P.parseBackup('{"foo":1}'); } catch (e) { err = e.message; }
   check(err.includes('не файл'), 'чужой файл отклоняется');
+// ---------------- сильный движок (js/ai.js) ----------------
+console.log('\nдвижок');
+{
+  const e = new AI.Engine();
+  const perftE = (d) => {
+    if (!d) return 1;
+    const l = new Int32Array(256), n = e.gen(l, false);
+    let c = 0;
+    for (let k = 0; k < n; k++) { if (!e.make(l[k])) continue; c += perftE(d - 1); e.unmake(); }
+    return c;
+  };
+  for (const [name, fen, counts] of PERFT) {
+    const d = Math.min(counts.length, 4);
+    e.load(C.parseFEN(fen));
+    const h = e.hl;
+    const got = perftE(d);
+    if (got === counts[d - 1] && e.hl === h) ok(`perft ${name}, глубина ${d}: ${got}`);
+    else fail(`perft ${name}: ${got}, ожидалось ${counts[d - 1]} (или хэш не восстановился)`);
+  }
+}
+const MATES = [
+  ['6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1', 'a1a8', 1, 'мат по последней горизонтали'],
+  ['r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 'h5f7', 1, 'детский мат'],
+  ['6k1/pp4pp/8/8/8/8/1Q4PP/4R1K1 w - - 0 1', null, 2, 'мат в 2'],
+];
+for (const [fen, want, n, name] of MATES) {
+  const r = AI.analyse(C.parseFEN(fen), { time: 3000 });
+  if (r.mate === n && (!want || r.move === want)) ok(`${name}: ${r.move}, мат в ${r.mate}`);
+  else fail(`${name}: ${r.move}, мат ${r.mate}, ожидалось ${want || ''} мат в ${n}`);
+}
+{
+  // забирает висящего ферзя на любом уровне, кроме новичка
+  const st = C.parseFEN('rnb1kbnr/pppp1ppp/8/4p3/4P2q/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3');
+  const r = AI.analyse(st, { time: 500 });
+  r.move === 'f3h4' ? ok('сильный уровень забирает ферзя: Kxh4') : fail(`ожидался f3h4, а не ${r.move}`);
+  const picks = new Set(Array.from({ length: 6 }, () => AI.levelMove(st, 3)));
+  picks.has('f3h4') && picks.size === 1 ? ok('«Сильный» не отдаёт ферзя даром') : fail(`«Сильный» ходил ${[...picks]}`);
+}
+
+// ---------------- разбор партии и PGN ----------------
+console.log('\nразбор партии');
+{
+  const g = V.parsePGN('[White "Я"]\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3# 0-1');
+  g.moves.length === 14 ? ok('PGN прочитан: 14 полуходов') : fail(`PGN: ${g.moves.length} полуходов`);
+  const A = g.states.map((st, k) => {
+    const r = AI.analyse(st, { time: 250 }, g.states.slice(0, k));
+    return { s: r.score, m: r.mate, b: r.move, pv: r.pv };
+  });
+  const J = g.moves.map((_, k) => V.judge(g.states, g.moves, A, k));
+  J[8].cls === 'blunder' ? ok(`5. Kxf7 — зевок: ${J[8].text}`) : fail(`5. Kxf7 оценён как ${J[8].cls}`);
+  /ладью/.test(J[8].text) ? ok('объяснение называет потерянную фигуру') : fail(`объяснение: ${J[8].text}`);
+  ['blunder', 'mistake'].includes(J[12].cls) && /мат/.test(J[12].text) ? ok(`7. Be2 пропускает мат: ${J[12].text}`) : fail(`7. Be2: ${J[12].cls} ${J[12].text}`);
+  J[13].text.startsWith('Мат') ? ok('последний ход — мат') : fail(`последний ход: ${J[13].text}`);
+  const sw = V.summary(J, 'w'), sb = V.summary(J, 'b');
+  sw.acc < sb.acc ? ok(`точность белых ${sw.acc}% ниже, чем у чёрных ${sb.acc}%`) : fail(`точность ${sw.acc} / ${sb.acc}`);
+  const pgn = V.toPGN({ states: g.states, moves: g.moves, judged: J, A, headers: { Result: '0-1' } });
+  const back = V.parsePGN(pgn);
+  back.moves.map(C.uci).join() === g.moves.map(C.uci).join() ? ok('экспорт PGN читается обратно') : fail('экспорт PGN не совпал при обратном чтении');
+  /Nxf7\?\?/.test(pgn) ? ok('зевок помечен ?? в PGN') : fail('в PGN нет ??');
+}
+{
+  const ru = V.parsePGN('1. е4 е5 2. Кf3 Кc6 3. Сb5 a6 4. Сxc6 dxc6 5. O-O');
+  ru.moves.length === 9 ? ok('русская запись и кириллица в «е4» понимаются') : fail('русская запись не прочитана');
+  const fen = V.parsePGN('[FEN "4k3/8/8/8/8/8/4P3/4K3 b - - 0 1"]\n1... Kd7 2. e4');
+  fen.moves.length === 2 && fen.states[0].turn === 'b' ? ok('партия с позиции (FEN, ход чёрных)') : fail('FEN-партия не прочитана');
+  let err = '';
+  try { V.parsePGN('1. e4 e5 2. Ke3'); } catch (e) { err = e.message; }
+  /2\. Ke3/.test(err) ? ok(`ошибка указывает ход: «${err}»`) : fail(`ошибка разбора: «${err}»`);
 }
 
 console.log(failures ? `\n${failures} ошибок` : '\nВсё в порядке');

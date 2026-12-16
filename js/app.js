@@ -7,6 +7,8 @@ import { createPalette } from './palette.js';
 import * as S from './sound.js';
 import * as E from './engine.js';
 import * as P from './progress.js';
+import { LEVELS } from './ai.js';
+import * as V from './review.js';
 
 const $ = (s) => document.querySelector(s);
 // Чтение сохранённого: повреждённая запись (или запрет хранилища) не должна ронять приложение при запуске.
@@ -740,21 +742,25 @@ $('#btn-next').onclick = () => {
 const GKEY = 'chess-tutor-game';
 const SKEY = 'chess-tutor-play-settings';
 const STKEY = 'chess-tutor-play-stats';
-const LEVELS = [
-  { depth: 1, noise: 120, name: 'Лёгкий', text: 'Часто ошибается. Для первых партий' },
-  { depth: 2, noise: 40, name: 'Средний', text: 'Замечает простые угрозы и зевки' },
-  { depth: 3, noise: 8, name: 'Сильный', text: 'Считает на три хода вперёд' },
-];
-const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-const G = { moves: [], states: [], level: 1, human: 'w', thinking: false, resigned: false, recorded: false, hint: null };
+const START_FEN = V.START_FEN;
+// Было три уровня (Лёгкий, Средний, Сильный), стало пять: сдвигаем сохранённые номера на один вверх.
+if (!localStorage.getItem('chess-tutor-levels-v2')) {
+  const bump = (key, fn) => { try { const d = JSON.parse(localStorage.getItem(key)); if (d) localStorage.setItem(key, JSON.stringify(fn(d))); } catch {} };
+  bump(SKEY, (d) => ({ ...d, level: (d.level ?? 1) + 1 }));
+  bump(GKEY, (d) => ({ ...d, level: (d.level ?? 1) + 1 }));
+  bump(STKEY, (d) => Object.fromEntries(Object.entries(d).map(([k, v]) => [+k + 1, v])));
+  localStorage.setItem('chess-tutor-levels-v2', '1');
+}
+const G = { moves: [], states: [], level: 2, human: 'w', thinking: false, resigned: false, recorded: false, hint: null, start: START_FEN, id: 0 };
 const playBoard = new Board($('#play-board'), { onMove: onPlayMove });
-let settings = { color: 'w', level: 1, ...load(SKEY, {}) };
+let settings = { color: 'w', level: 2, ...load(SKEY, {}) };
 const saveSettings = () => localStorage.setItem(SKEY, JSON.stringify(settings));
 let stats = load(STKEY, {});
 
 function saveGame() {
   localStorage.setItem(GKEY, JSON.stringify({
     moves: G.moves.map(C.uci), level: G.level, human: G.human, resigned: G.resigned, recorded: G.recorded,
+    start: G.start === START_FEN ? undefined : G.start, id: G.id,
   }));
 }
 
@@ -762,8 +768,9 @@ function loadGame() {
   try {
     const d = JSON.parse(localStorage.getItem(GKEY));
     if (!d) return false;
-    G.level = LEVELS[d.level] ? d.level : 1; G.human = d.human === 'b' ? 'b' : 'w'; G.resigned = !!d.resigned; G.recorded = !!d.recorded;
-    resetGame();
+    G.level = LEVELS[d.level] ? d.level : 2; G.human = d.human === 'b' ? 'b' : 'w'; G.resigned = !!d.resigned; G.recorded = !!d.recorded;
+    G.id = d.id || 0;
+    resetGame(d.start);
     for (const u of d.moves) {
       const st = G.states.at(-1);
       const m = C.legalMoves(st).find((mv) => C.uci(mv) === u);
@@ -774,34 +781,15 @@ function loadGame() {
   } catch { return false; }
 }
 
-function resetGame() {
+function resetGame(start = START_FEN) {
   G.view = null;
   G.moves = [];
-  G.states = [C.parseFEN(START_FEN)];
+  G.start = start;
+  G.states = [C.parseFEN(start)];
   G.hint = null;
 }
 
-function san(st, m) {
-  if (m.castle) return m.castle === 'K' ? 'O-O' : 'O-O-O';
-  const t = m.piece.toUpperCase();
-  const after = C.makeMove(st, m);
-  const s = C.status(after);
-  const suffix = s === 'mate' ? '#' : s === 'check' ? '+' : '';
-  const to = C.sqName(m.to);
-  if (t === 'P') {
-    return (m.captured ? C.sqName(m.from)[0] + 'x' : '') + to + (m.promo ? '=' + m.promo.toUpperCase() : '') + suffix;
-  }
-  const others = C.legalMoves(st).filter((o) => o.piece === m.piece && o.to === m.to && o.from !== m.from);
-  let dis = '';
-  if (others.length) {
-    const ff = C.sqName(m.from);
-    dis = others.some((o) => C.sqName(o.from)[0] === ff[0]) ? ff[1] : ff[0];
-    if (others.some((o) => C.sqName(o.from)[0] === ff[0]) && others.some((o) => C.sqName(o.from)[1] === ff[1])) dis = ff;
-  }
-  const RU = { K: 'Кр', Q: 'Ф', R: 'Л', B: 'С', N: 'К' };
-  return RU[t] + dis + (m.captured ? 'x' : '') + to + suffix;
-}
-
+const san = (st, m) => V.san(st, m);
 const DRAW_MSG = {
   stalemate: 'Пат — ничья.',
   repetition: 'Ничья: позиция повторилась три раза.',
@@ -897,10 +885,12 @@ function drawGame(animate = false) {
   $('#opp-row').classList.toggle('turn', !over && !myTurn);
 
   const curK = view ? G.view - 1 : G.moves.length - 1;
+  const off = G.states[0].turn === 'b' ? 1 : 0;
   const parts = G.moves.map((m, k) => {
     const cur = k === curK ? ' cur' : '';
     // номер хода по цвету: если партия началась с хода чёрных, первая запись — «1…»
-    return (k % 2 === 0 ? `<b>${k / 2 + 1}.</b>` : '') + `<button class="mv${cur}" data-ply="${k + 1}">${sanOf(k)}</button>`;
+    const num = (k + off) % 2 === 0 ? `<b>${(k + off) / 2 + 1}.</b>` : k === 0 ? '<b>1…</b><span></span>' : '';
+    return num + `<button class="mv${cur}" data-ply="${k + 1}">${sanOf(k)}</button>`;
   });
   const list = $('#move-list');
   list.innerHTML = G.hint && !view ? `<span class="hint-txt on">Подсказка: ${san(st, G.hint)} — ход отмечен на доске</span>`
@@ -912,7 +902,10 @@ function drawGame(animate = false) {
 
   const canUndo = G.moves.some((m, k) => G.states[k].turn === G.human);
   $('#btn-undo').disabled = !canUndo;
-  $('#play-hint').disabled = over || G.thinking || !myTurn || view;
+  const hintBtn = $('#play-hint');
+  hintBtn.classList.toggle('primary', over && G.moves.length > 0);
+  hintBtn.querySelector('span').textContent = over && G.moves.length ? 'Разбор' : 'Подсказка';
+  hintBtn.disabled = over ? !G.moves.length : G.thinking || !myTurn || view;
   const end = $('#btn-end');
   end.classList.toggle('primary', over);
   end.querySelector('span').textContent = over ? 'Новая партия' : 'Сдаться';
@@ -1012,8 +1005,7 @@ function computerMove() {
   clearTimeout(compTimer);
   const t0 = Date.now();
   compTimer = setTimeout(async () => {
-    const { depth, noise } = LEVELS[G.level];
-    const m = await E.bestMove(st, depth, noise); // считается в фоновом потоке
+    const m = await E.levelMove(st, G.level, G.states.slice(0, -1)); // считается в фоновом потоке
     if (G.states.at(-1) !== st) return;
     // ход компьютера не мгновенный, чтобы глаз успевал за ним
     compTimer = setTimeout(() => {
@@ -1040,10 +1032,13 @@ function finishGame() {
   const s = gameStatus();
   const res = outcome(s);
   if (!G.recorded && G.moves.length >= 2) {
-    const x = (stats[G.level] ??= { w: 0, d: 0, l: 0 });
-    x[res[0]]++;
-    localStorage.setItem(STKEY, JSON.stringify(stats));
+    if (G.start === START_FEN) {
+      const x = (stats[G.level] ??= { w: 0, d: 0, l: 0 });
+      x[res[0]]++;
+      localStorage.setItem(STKEY, JSON.stringify(stats));
+    }
     G.recorded = true;
+    archiveCurrent();
     saveGame();
     track('game', { win: res === 'win' });
   }
@@ -1059,12 +1054,15 @@ function finishGame() {
       <p>${why}</p>
       <p class="muted">Соперник «${LEVELS[G.level].name}»${statLine(G.level) ? `<br>${statLine(G.level)}` : ''}</p>
     </div>
-    <button class="btn primary big" data-act="again">Сыграть ещё</button>
+    ${G.moves.length >= 2 ? `<button class="btn primary big" data-act="review">Разобрать партию</button>
+    <p class="result-note">Компьютер покажет ошибки и лучшие ходы, а с любого момента можно переиграть.</p>` : ''}
     <div class="sheet-row">
+      <button class="btn ${G.moves.length >= 2 ? 'ghost' : 'primary'}" data-act="again">Сыграть ещё</button>
       <button class="btn ghost" data-act="look">Посмотреть доску</button>
-      <button class="btn ghost" data-act="setup">Настройки</button>
-    </div>`, {
+    </div>
+    <button class="link-btn" data-act="setup">Другой соперник или цвет</button>`, {
     again: () => { closeSheet(); startGame(); },
+    review: () => { closeSheet(); openReviewOf(archiveCurrent()); },
     look: closeSheet,
     setup: () => { closeSheet(); location.hash = '#/play/new'; },
   }), s === 'resign' ? 0 : 700);
@@ -1162,7 +1160,7 @@ document.addEventListener('keydown', (e) => {
 // Коды клавиш (KeyH), а не символы: работают и в русской раскладке.
 const screenId = () => document.querySelector('.screen:not([hidden])')?.id;
 const clickIf = (sel) => { const b = $(sel); if (!b || b.hidden || b.disabled) return false; b.click(); return true; };
-const PARENT = { progress: '#/', lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', lesson: '#/lessons', puzzle: '#/puzzles' };
+const PARENT = { progress: '#/', lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', lesson: '#/lessons', puzzle: '#/puzzles', games: '#/', review: '#/games' };
 const SHORTCUTS = {
   all: {
     '?': () => showKeys(),
@@ -1175,9 +1173,13 @@ const SHORTCUTS = {
     Home: () => setView(0), End: () => G.view != null && setView(Infinity),
     KeyU: () => clickIf('#btn-undo'), Backspace: () => clickIf('#btn-undo'), KeyH: () => clickIf('#play-hint'), KeyN: () => { location.hash = '#/play/new'; }, Comma: () => clickIf('#btn-settings') },
   setup: {
-    Digit1: () => pickLevel(0), Digit2: () => pickLevel(1), Digit3: () => pickLevel(2),
+    Digit1: () => pickLevel(0), Digit2: () => pickLevel(1), Digit3: () => pickLevel(2), Digit4: () => pickLevel(3), Digit5: () => pickLevel(4),
     KeyW: () => pickColor('w'), KeyB: () => pickColor('b'), KeyR: () => pickColor('r'), Enter: () => clickIf('#btn-start'),
   },
+  review: { ArrowLeft: () => clickIf('#rv-prev'), ArrowRight: () => clickIf('#rv-next'), Home: () => clickIf('#rv-first'), End: () => clickIf('#rv-last'),
+    KeyN: () => clickIf('#rv-mistake'), KeyB: () => clickIf('#rv-card [data-act="best"]'), KeyR: () => clickIf('#rv-card [data-act="retry"], #rv-card [data-act="from"]'),
+    KeyE: () => clickIf('#rv-export') },
+  games: { KeyI: () => clickIf('#games-import') },
   home: { KeyS: () => { location.hash = '#/progress'; }, KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; } },
   welcome: { Digit1: () => pickPlacement(0), Digit2: () => pickPlacement(1), Digit3: () => pickPlacement(2), Digit4: () => pickPlacement(3), Enter: () => clickIf('#welcome-go') },
 };
@@ -1190,7 +1192,8 @@ const KEYS = [
   ['Урок и задача', [['H', 'Подсказка'], ['R', 'Заново'], ['Enter', 'Дальше'], ['N', 'Следующая задача / пропустить']]],
   ['Партия', [['U / Backspace / ⌘Z', 'Ход назад'], ['H', 'Подсказка'], ['← →', 'Просмотр ходов'], [',', 'Настройки'], ['N', 'Новая партия']]],
   ['Доска', [['Tab', 'Перейти к доске'], ['↑ ↓ ← →', 'Выбрать клетку'], ['Enter / Пробел', 'Взять фигуру и поставить её'], ['Esc', 'Отменить выбор фигуры']]],
-  ['Новая партия', [['W / B / R', 'Белые / чёрные / случайно'], ['1 2 3', 'Уровень соперника'], ['Enter', 'Начать']]],
+  ['Разбор партии', [['← →', 'Ходы'], ['N', 'Следующая ошибка'], ['B', 'Как было лучше'], ['R', 'Переиграть с этого места'], ['E', 'Запись PGN']]],
+  ['Новая партия', [['W / B / R', 'Белые / чёрные / случайно'], ['1–5', 'Уровень соперника'], ['Enter', 'Начать']]],
 ];
 function showKeys() {
   openSheet(`
@@ -1227,10 +1230,11 @@ $('#btn-undo').onclick = () => {
 };
 $('#play-hint').onclick = () => {
   if ($('#play-hint').disabled) return;
+  if (isOver(gameStatus())) { openReviewOf(archiveCurrent()); return; }
   const st = G.states.at(-1);
   if (G.hint) return;
   $('#play-hint').disabled = true;
-  E.bestMove(st, 2, 0).then((m) => {
+  E.best(st, { time: 500 }, G.states.slice(0, -1)).then((m) => {
     if (G.states.at(-1) !== st) return;
     G.hint = m;
     haptic();
@@ -1285,6 +1289,7 @@ function startGame() {
   G.human = settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
   G.level = settings.level;
   G.thinking = false; G.resigned = false; G.recorded = false;
+  G.id = 0;
   resetGame();
   saveGame();
   if (location.hash !== '#/play') location.hash = '#/play';
@@ -1300,7 +1305,7 @@ function renderSetup() {
   });
   $('#level-pick').innerHTML = LEVELS.map((l, k) => `
     <button data-level="${k}" role="radio" aria-checked="${k === settings.level}" class="level-card ${k === settings.level ? 'on' : ''}">
-      <span class="lv-dots">${'<i></i>'.repeat(k + 1)}</span>
+      <span class="lv-dots">${LEVELS.map((_, j) => `<i class="${j <= k ? 'on' : ''}"></i>`).join('')}</span>
       <span class="lv-text"><b>${l.name}</b><small>${l.text}</small>${statLine(k) ? `<small class="lv-stat">${statLine(k)}</small>` : ''}</span>
       <span class="radio"></span>
     </button>`).join('');
@@ -1326,6 +1331,450 @@ function openPlay() {
   drawGame();
   maybeComputer();
 }
+
+// ---------------- Мои партии: архив ----------------
+// Законченные партии (последние 50) с кэшем анализа: [оценка, мат, лучший ход, вариант] на каждую позицию.
+const GAMES_KEY = 'chess-tutor-games';
+let archive = [];
+try { archive = JSON.parse(localStorage.getItem(GAMES_KEY) || '[]'); } catch { archive = []; }
+function saveArchive() {
+  try { localStorage.setItem(GAMES_KEY, JSON.stringify(archive)); }
+  catch {
+    // хранилище переполнено: у старых партий убираем анализ (его можно посчитать заново)
+    for (const g of archive.slice(10)) delete g.A;
+    try { localStorage.setItem(GAMES_KEY, JSON.stringify(archive)); } catch {}
+  }
+}
+
+// Текущая партия → запись архива (создаёт или обновляет; возвращает запись)
+function archiveCurrent() {
+  const s = gameStatus();
+  const data = {
+    start: G.start === START_FEN ? undefined : G.start, moves: G.moves.map(C.uci).join(' '),
+    human: G.human, level: G.level, res: outcome(s), why: s, date: Date.now(),
+  };
+  let e = G.id && archive.find((x) => x.id === G.id);
+  if (e) {
+    if (e.moves !== data.moves || e.res !== data.res) { Object.assign(e, data); delete e.A; delete e.acc; }
+  } else {
+    G.id = Date.now();
+    e = { id: G.id, ...data };
+    archive.unshift(e);
+    archive = archive.slice(0, 50);
+    saveGame();
+  }
+  saveArchive();
+  return e;
+}
+
+function gameOf(e) {
+  const states = [C.parseFEN(e.start || START_FEN)], moves = [];
+  for (const u of e.moves.split(' ').filter(Boolean)) {
+    const st = states.at(-1);
+    const m = V.fromUci(st, u);
+    if (!m) break;
+    moves.push(m);
+    states.push(C.makeMove(st, m));
+  }
+  return { states, moves };
+}
+
+const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const dateText = (t) => { const d = new Date(t); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+const RES_TEXT = { win: 'Победа', loss: 'Поражение', draw: 'Ничья' };
+const fullMoves = (e) => Math.ceil(e.moves.split(' ').filter(Boolean).length / 2);
+function gameTitle(e) {
+  if (e.imported) return `${e.white || 'Белые'} — ${e.black || 'Чёрные'}`;
+  return `${RES_TEXT[e.res] || 'Партия'} · ${LEVELS[e.level]?.name || 'компьютер'}`;
+}
+function gameSub(e) {
+  const parts = [];
+  if (!e.imported) parts.push(e.human === 'w' ? 'белыми' : 'чёрными');
+  else if (e.result && e.result !== '*') parts.push(e.result.replace('1/2-1/2', '½–½'));
+  parts.push(`${fullMoves(e)} ${plural(fullMoves(e), 'ход', 'хода', 'ходов')}`);
+  parts.push(dateText(e.date));
+  return parts.join(' · ');
+}
+
+function renderGames() {
+  const list = $('#games-list');
+  if (!archive.length) {
+    list.innerHTML = `<div class="card empty-card">
+      <p><b>Здесь будут твои партии</b>Сыграй с компьютером — после партии можно разобрать каждый ход: где была ошибка и как было лучше.</p>
+      <a class="btn primary" href="#/play/new">Сыграть партию</a></div>`;
+    return;
+  }
+  list.innerHTML = archive.map((e) => {
+    const ic = e.imported ? icon('book') : e.res === 'win' ? icon('trophy') : e.res === 'loss' ? icon('flag') : '½';
+    const acc = e.acc && (e.imported ? null : e.acc[e.human]);
+    return `<a class="lesson-item game-item ${e.res || ''}" href="#/review/${e.id}">
+      <span class="lesson-icon">${ic}</span>
+      <span><div class="t">${esc(gameTitle(e))}</div><div class="s">${esc(gameSub(e))}</div></span>
+      <span class="pz-count ${acc != null ? 'acc' : ''}">${acc != null ? `${acc}%` : e.A ? '' : 'не разобрана'}</span>
+    </a>`;
+  }).join('');
+}
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+$('#games-import').onclick = () => openImport();
+function openImport(err = '', text = '') {
+  openSheet(`
+    <h3 class="sheet-title">Загрузить партию</h3>
+    <p class="sheet-note">Вставь запись партии в формате PGN — например, из Lichess или Chess.com. Компьютер разберёт каждый ход.</p>
+    <textarea id="pgn-in" class="pgn-box" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 …">${esc(text)}</textarea>
+    <p class="sheet-err" ${err ? '' : 'hidden'}>${esc(err)}</p>
+    <button class="btn primary big" data-act="go">Разобрать</button>
+    <button class="link-btn" data-act="file">Открыть файл .pgn</button>`, {
+    go: () => importPGN($('#pgn-in').value),
+    file: () => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = '.pgn,.txt,application/x-chess-pgn,text/plain';
+      inp.onchange = async () => { const f = inp.files[0]; if (f) importPGN(await f.text()); };
+      inp.click();
+    },
+  }, 'import');
+  setTimeout(() => $('#pgn-in')?.focus(), 50);
+}
+function importPGN(text) {
+  let g;
+  try { g = V.parsePGN(text); } catch (err) { openImport(err.message, text); return; }
+  const h = g.headers;
+  const e = {
+    id: Date.now(), imported: true, start: h.FEN, moves: g.moves.map(C.uci).join(' '),
+    white: h.White && h.White !== '?' ? h.White : '', black: h.Black && h.Black !== '?' ? h.Black : '',
+    result: h.Result || '*', date: Date.now(), human: null, event: h.Event || '',
+  };
+  archive.unshift(e);
+  archive = archive.slice(0, 50);
+  saveArchive();
+  closeSheet();
+  location.hash = `#/review/${e.id}`;
+}
+
+// ---------------- Разбор партии ----------------
+const RV = { e: null, states: [], moves: [], A: [], J: [], k: 0, best: false, run: 0 };
+const rvBoard = new Board($('#rv-board'), { silent: true });
+const unpackA = (x) => (x ? { s: x[0], m: x[1], b: x[2], pv: x[3] ? x[3].split(' ') : [] } : null);
+const packA = (a) => [a.s, a.m, a.b, a.pv.slice(0, 10).join(' ')];
+const SYM = { blunder: '??', mistake: '?', inacc: '?!' };
+
+function openReviewOf(e) { location.hash = `#/review/${e.id}`; }
+
+function openReview(id) {
+  const e = archive.find((x) => String(x.id) === String(id));
+  if (!e) { location.replace('#/games'); return; }
+  E.warm();
+  const g = gameOf(e);
+  RV.e = e; RV.states = g.states; RV.moves = g.moves;
+  RV.A = (e.A || []).map(unpackA);
+  RV.J = g.moves.map((_, k) => (RV.A[k] && RV.A[k + 1] ? V.judge(g.states, g.moves, RV.A, k) : null));
+  RV.k = g.moves.length; RV.best = false;
+  // открываем на первой серьёзной ошибке игрока, если анализ уже есть
+  const first = firstBad(0);
+  if (first != null) RV.k = first + 1;
+  drawReview();
+  runAnalysis();
+}
+
+const reviewColor = () => RV.e.human;
+// индекс хода (0…), начиная с from, где игрок ошибся (или любая сторона в загруженной партии)
+function firstBad(from, dir = 1, kinds = ['blunder', 'mistake']) {
+  for (let k = from; k >= 0 && k < RV.moves.length; k += dir) {
+    const j = RV.J[k];
+    if (j && kinds.includes(j.cls) && (!reviewColor() || j.color === reviewColor())) return k;
+  }
+  return null;
+}
+
+function terminalA(k) {
+  const st = RV.states[k];
+  const s = C.status(st);
+  if (s === 'mate') return { s: -30000, m: 0, b: null, pv: [] };
+  if (s === 'stalemate') return { s: 0, m: null, b: null, pv: [] };
+  if (k === RV.states.length - 1 && C.drawReason(RV.states, RV.moves)) return { s: 0, m: null, b: null, pv: [] };
+  return null;
+}
+
+let rvFrame = 0;
+const redrawSoon = () => { if (!rvFrame) rvFrame = requestAnimationFrame(() => { rvFrame = 0; if (!$('#review').hidden) drawReview(); }); };
+
+async function runAnalysis() {
+  const run = ++RV.run, e = RV.e, n = RV.states.length;
+  let fresh = 0;
+  for (let k = 0; k < n; k++) {
+    if (RV.run !== run) return;
+    if (RV.A[k]) continue;
+    let a = terminalA(k);
+    if (!a) {
+      const r = await E.analyse(RV.states[k], { time: 300, depth: 22 }, RV.states.slice(Math.max(0, k - 60), k));
+      if (RV.run !== run) return;
+      a = { s: r.score, m: r.mate, b: r.move, pv: r.pv };
+    }
+    RV.A[k] = a;
+    if (k > 0) RV.J[k - 1] = V.judge(RV.states, RV.moves, RV.A, k - 1);
+    if (++fresh % 8 === 0) { e.A = RV.A.map((x) => x && packA(x)); saveArchive(); }
+    redrawSoon();
+  }
+  if (!fresh) return;
+  e.A = RV.A.map(packA);
+  e.acc = { w: V.summary(RV.J, 'w').acc, b: V.summary(RV.J, 'b').acc };
+  saveArchive();
+  // анализ закончился, а игрок ещё смотрит конец партии — переходим к первой ошибке
+  if (RV.k === RV.moves.length && !RV.touched) { const f = firstBad(0); if (f != null) RV.k = f + 1; }
+  redrawSoon();
+}
+
+function rvSetK(k, step = false) {
+  const n = RV.moves.length;
+  k = Math.max(0, Math.min(n, k));
+  if (k === RV.k && !RV.best) return;
+  const fwd = step && k === RV.k + 1;
+  RV.k = k; RV.best = false; RV.touched = true;
+  haptic();
+  drawReview(fwd);
+  if (fwd) S.play(RV.moves[k - 1].captured ? 'capture' : C.inCheck(RV.states[k]) ? 'check' : 'move');
+}
+
+function sideName(c) {
+  const e = RV.e;
+  if (e.imported) return (c === 'w' ? e.white : e.black) || (c === 'w' ? 'Белые' : 'Чёрные');
+  return c === e.human ? 'Ты' : `Компьютер · ${LEVELS[e.level]?.name || ''}`;
+}
+
+function drawReview(animate = false) {
+  const { states, moves, A, J, k } = RV;
+  const n = moves.length;
+  const done = A.filter(Boolean).length;
+  const ready = done >= states.length;
+  const j = k > 0 ? J[k - 1] : null;
+  const showBest = RV.best && k > 0 && A[k - 1]?.b;
+  const st = showBest ? states[k - 1] : states[k];
+  rvBoard.flip = RV.e.human === 'b';
+  rvBoard.set(st, { last: showBest ? null : moves[k - 1], interactive: false, animate });
+  const arrows = [];
+  if (showBest) {
+    const bm = V.fromUci(states[k - 1], A[k - 1].b);
+    if (bm) arrows.push({ from: bm.from, to: bm.to, cls: 'best' });
+    if (bm && C.uci(bm) !== C.uci(moves[k - 1])) arrows.push({ from: moves[k - 1].from, to: moves[k - 1].to, cls: 'played' });
+  }
+  drawArrows(rvBoard, arrows);
+  $('#rv-board').classList.toggle('is-alt', !!showBest);
+
+  // сводка по сторонам
+  const sum = (c) => {
+    const s = V.summary(J, c);
+    const chips = ['blunder', 'mistake', 'inacc'].filter((t) => s[t])
+      .map((t) => `<button class="chip ${t}" data-jump="${t}" data-color="${c}" title="${V.CLASSES[t].name}: ${s[t]}"><b>${SYM[t]}</b>${s[t]}</button>`).join('');
+    const clean = ready && !chips ? '<span class="rv-clean">без ошибок</span>' : '';
+    return `<div class="rv-side ${c === RV.e.human ? 'me' : ''}">
+      <span class="rv-name"><span class="rv-pc ${c}"><span class="piece ${c}">♚${VS15}</span></span><b>${esc(sideName(c))}</b></span>
+      <span class="rv-line"><span class="rv-acc tnum">${ready && s.acc != null ? `${s.acc}<small>%</small>` : '…'}</span><span class="rv-chips">${chips}${clean}</span></span></div>`;
+  };
+  const order = RV.e.human === 'b' ? ['b', 'w'] : ['w', 'b'];
+  $('#rv-sum').innerHTML = `<div class="rv-sides">${order.map(sum).join('')}</div>`
+    + (ready ? '' : `<div class="rv-progress"><span>Компьютер разбирает партию</span><span class="tnum">${Math.min(done, states.length)}/${states.length}</span><div class="bar"><div class="bar-fill" style="width:${(100 * done) / states.length}%"></div></div></div>`);
+
+  drawGraph();
+
+  // карточка хода
+  const card = $('#rv-card');
+  if (!k) {
+    card.innerHTML = `<div class="rv-head"><b>Начальная позиция</b></div>
+      <p class="rv-text">${n ? 'Листай ходы стрелками или нажми на график, чтобы перейти к нужному моменту.' : 'В партии нет ходов.'}</p>
+      ${actionsHtml(null)}`;
+  } else {
+    const m = moves[k - 1];
+    const off = states[0].turn === 'b' ? 1 : 0;
+    const num = `${Math.floor((k - 1 + off) / 2) + 1}${(k - 1 + off) % 2 ? '…' : '.'}`;
+    const cls = j?.cls;
+    const badge = cls ? `<span class="rv-badge ${cls}">${SYM[cls] || (cls === 'best' || cls === 'excellent' ? icon('check') : cls === 'forced' ? '□' : '')}</span>` : '';
+    const ev = A[k] ? V.evalText(A[k], states[k].turn) : '';
+    card.innerHTML = `<div class="rv-head">${badge}<b>${num} ${V.san(states[k - 1], m)}${cls && SYM[cls] ? SYM[cls] : ''}</b>
+        ${cls ? `<span class="rv-cls ${cls}">${V.CLASSES[cls].name}</span>` : ''}<span class="rv-eval tnum">${ev}</span></div>
+      <p class="rv-text">${j ? (RV.e.imported ? '' : j.color === RV.e.human ? '' : '<span class="rv-by">Ход компьютера. </span>') + esc(j.text) : '<span class="muted">Компьютер ещё не дошёл до этого хода…</span>'}</p>
+      ${actionsHtml(j)}`;
+  }
+
+  // список ходов
+  const off = states[0].turn === 'b' ? 1 : 0;
+  $('#rv-moves').innerHTML = moves.map((m, i) => {
+    const num = (i + off) % 2 === 0 ? `<b>${(i + off) / 2 + 1}.</b>` : i === 0 ? '<b>1…</b><span></span>' : '';
+    const c = J[i]?.cls || '';
+    return `${num}<button class="mv ${c}${i === k - 1 ? ' cur' : ''}" data-ply="${i + 1}">${V.san(states[i], m)}${SYM[c] ? `<i>${SYM[c]}</i>` : ''}</button>`;
+  }).join('');
+  // прокручиваем только сам список (на широком экране он со своей прокруткой), а не страницу
+  const box = $('#rv-moves'), cur = box.querySelector('.cur');
+  if (cur && box.scrollHeight > box.clientHeight + 2) {
+    const top = cur.offsetTop - box.offsetTop;
+    if (top < box.scrollTop || top + cur.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top - box.clientHeight / 2;
+  }
+
+  $('#rv-prev').disabled = $('#rv-first').disabled = k === 0;
+  $('#rv-next').disabled = $('#rv-last').disabled = k === n;
+  $('#rv-mistake').disabled = firstBad(k) == null && firstBad(0) == null;
+}
+
+function actionsHtml(j) {
+  const k = RV.k;
+  const bad = j && V.BAD.has(j.cls);
+  const mine = j && (!RV.e.human || j.color === RV.e.human);
+  const s = C.status(RV.states[k]);
+  const over = s === 'mate' || s === 'stalemate' || (k === RV.moves.length && !!C.drawReason(RV.states, RV.moves));
+  const btns = [];
+  if (k > 0 && RV.A[k - 1]?.b && j && j.cls !== 'best' && j.cls !== 'forced') {
+    btns.push(`<button class="btn ghost" data-act="best">${RV.best ? 'Вернуть ход партии' : 'Как было лучше'}</button>`);
+  }
+  if (bad && mine) btns.push('<button class="btn primary" data-act="retry">Переиграть ход</button>');
+  else if (!over) btns.push('<button class="btn ghost" data-act="from">Играть отсюда</button>');
+  return btns.length ? `<div class="rv-actions">${btns.join('')}</div>` : '';
+}
+
+$('#rv-card').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'best') { RV.best = !RV.best; haptic(); drawReview(); }
+  else if (act === 'retry') playFrom(RV.k - 1);
+  else if (act === 'from') playFrom(RV.k);
+});
+$('#rv-moves').addEventListener('click', (e) => { const b = e.target.closest('[data-ply]'); if (b) rvSetK(+b.dataset.ply); });
+$('#rv-sum').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-jump]');
+  if (!b) return;
+  const want = b.dataset.jump, color = b.dataset.color;
+  const list = RV.J.map((j, i) => (j && j.cls === want && j.color === color ? i : -1)).filter((i) => i >= 0);
+  if (!list.length) return;
+  const next = list.find((i) => i + 1 > RV.k) ?? list[0];
+  rvSetK(next + 1);
+});
+$('#rv-first').onclick = () => rvSetK(0);
+$('#rv-prev').onclick = () => rvSetK(RV.k - 1);
+$('#rv-next').onclick = () => rvSetK(RV.k + 1, true);
+$('#rv-last').onclick = () => rvSetK(Infinity);
+$('#rv-mistake').onclick = () => {
+  const next = firstBad(RV.k, 1, ['blunder', 'mistake', 'inacc']) ?? firstBad(0, 1, ['blunder', 'mistake', 'inacc']);
+  if (next != null) rvSetK(next + 1);
+};
+
+// График оценки: белое поле — перевес белых, тёмное — чёрных; точки — ошибки.
+function drawGraph() {
+  const { A, states, J, k } = RV;
+  const n = states.length - 1;
+  const box = $('#rv-graph');
+  if (!n) { box.innerHTML = ''; return; }
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    if (!A[i]) break;
+    pts.push([(i / n) * 100, 100 - V.winPct(V.whiteCp(A[i], states[i].turn))]);
+  }
+  const area = pts.length ? `M0,100 L${pts.map((p) => p.join(',')).join(' L')} L${pts.at(-1)[0]},100 Z` : '';
+  const line = pts.length ? `M${pts.map((p) => p.join(',')).join(' L')}` : '';
+  const dots = J.map((j, i) => (j && V.BAD.has(j.cls) && j.cls !== 'inacc' && pts[i + 1]
+    ? `<i class="gdot ${j.cls}" style="left:${pts[i + 1][0]}%;top:${pts[i + 1][1]}%"></i>` : '')).join('');
+  box.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <path class="g-area" d="${area}"/><path class="g-mid" d="M0,50 L100,50"/><path class="g-line" d="${line}"/>
+    </svg>${dots}<i class="gcur" style="left:${(k / n) * 100}%"></i>`;
+}
+{
+  const g = $('#rv-graph');
+  let down = false;
+  const seek = (e) => {
+    const r = g.getBoundingClientRect();
+    const n = RV.states.length - 1;
+    rvSetK(Math.round(((e.clientX - r.left) / r.width) * n));
+  };
+  g.addEventListener('pointerdown', (e) => { down = true; g.setPointerCapture(e.pointerId); seek(e); });
+  g.addEventListener('pointermove', (e) => { if (down) seek(e); });
+  g.addEventListener('pointerup', () => { down = false; });
+  g.addEventListener('pointercancel', () => { down = false; });
+}
+
+// Стрелки поверх доски (лучший ход — зелёная, сыгранный — красная)
+function drawArrows(board, arrows) {
+  let svg = board.el.querySelector('svg.arrows');
+  if (!arrows.length) { svg?.remove(); return; }
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'arrows');
+    svg.setAttribute('viewBox', '0 0 8 8');
+    board.el.append(svg);
+  }
+  const xy = (i) => { const d = board.flip ? 63 - i : i; return [(d & 7) + 0.5, (d >> 3) + 0.5]; };
+  svg.innerHTML = arrows.map(({ from, to, cls }) => {
+    const [x1, y1] = xy(from), [x2, y2] = xy(to);
+    const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+    const hx = x2 - ux * 0.42, hy = y2 - uy * 0.42; // основание наконечника
+    const w = 0.11, hw = 0.3;
+    const sx = x1 + ux * 0.18, sy = y1 + uy * 0.18;
+    const p = [[sx - uy * w, sy + ux * w], [hx - uy * w, hy + ux * w], [hx - uy * hw, hy + ux * hw], [x2 - ux * 0.08, y2 - uy * 0.08],
+      [hx + uy * hw, hy - ux * hw], [hx + uy * w, hy - ux * w], [sx + uy * w, sy - ux * w]];
+    return `<polygon class="${cls}" points="${p.map((q) => q.map((v) => v.toFixed(3)).join(',')).join(' ')}"/>`;
+  }).join('');
+}
+
+async function playFrom(k) {
+  const st = RV.states[k];
+  if (!st) return;
+  if (G.states.length && gameActive() && G.moves.length >= 2) {
+    const ok = await ask('Начать партию с этой позиции? Текущая партия будет закрыта.', [
+      { label: 'Отмена', value: false, cls: 'txt' },
+      { label: 'Начать', value: true, cls: 'txt primary' },
+    ], { cancel: false });
+    if (!ok) return;
+  }
+  clearTimeout(compTimer);
+  G.human = RV.e.human || st.turn;
+  G.level = RV.e.imported ? settings.level : RV.e.level ?? settings.level;
+  G.thinking = false; G.resigned = false; G.recorded = false; G.id = 0;
+  resetGame(C.toFEN(st));
+  saveGame();
+  toast(st.turn === G.human ? 'Твой ход: найди продолжение получше' : 'Позиция поставлена. Компьютер ходит первым');
+  location.hash = '#/play';
+}
+
+$('#rv-export').onclick = () => {
+  const e = RV.e;
+  const res = e.imported ? e.result : e.res === 'draw' ? '1/2-1/2' : (e.res === 'win') === (e.human === 'w') ? '1-0' : '0-1';
+  const comp = `Компьютер (${LEVELS[e.level]?.name || ''})`;
+  const pgn = V.toPGN({
+    states: RV.states, moves: RV.moves, judged: RV.J, A: RV.A,
+    headers: {
+      Event: e.imported ? e.event || 'Партия' : 'Партия с компьютером', Date: V.pgnDate(e.date),
+      White: e.imported ? e.white || '?' : e.human === 'w' ? 'Игрок' : comp,
+      Black: e.imported ? e.black || '?' : e.human === 'b' ? 'Игрок' : comp,
+      Result: res,
+    },
+  });
+  const file = `partiya-${V.pgnDate(e.date).replace(/\./g, '-')}.pgn`;
+  openSheet(`
+    <h3 class="sheet-title">Запись партии</h3>
+    <p class="sheet-note">Формат PGN понимают Lichess, Chess.com и любые шахматные программы. Ошибки отмечены знаками ?! ? ??, оценки — в комментариях.</p>
+    <textarea class="pgn-box" readonly>${esc(pgn)}</textarea>
+    <div class="sheet-row">
+      <button class="btn ghost" data-act="copy">${icon('copy')}<span>Скопировать</span></button>
+      <button class="btn primary" data-act="${navigator.share ? 'share' : 'save'}">${icon(navigator.share ? 'share' : 'download')}<span>${navigator.share ? 'Поделиться' : 'Скачать'}</span></button>
+    </div>
+    ${navigator.share ? '<button class="link-btn" data-act="save">Скачать файл .pgn</button>' : ''}`, {
+    copy: async () => {
+      try { await navigator.clipboard.writeText(pgn); toast('Запись скопирована', { ms: 1800 }); }
+      catch { const t = $('#sheet .pgn-box'); t.select(); document.execCommand?.('copy'); toast('Запись скопирована', { ms: 1800 }); }
+    },
+    share: async () => {
+      const f = typeof File === 'function' ? new File([pgn], file, { type: 'application/x-chess-pgn' }) : null;
+      try {
+        if (f && navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], title: 'Партия' });
+        else await navigator.share({ text: pgn, title: 'Партия' });
+      } catch {}
+    },
+    save: () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([pgn], { type: 'application/x-chess-pgn' }));
+      a.download = file;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    },
+  }, 'pgn');
+};
 
 // ---------------- Задачи и этюды ----------------
 // Прогресс: { [id задачи]: 1 — решена с первой попытки, 2 — решена с ошибками или подсказкой }
@@ -1724,7 +2173,7 @@ function achCtx() {
     solved: Object.keys(solvedPz).length, studies: studies ? setDone(studies) : 0,
     rating: rating.r, rated: rating.n > 0 && !R.isProvisional(rating),
     streak: Math.max(P.bestStreak(act), P.streak(act).n), bestRun: act.bestRun,
-    wins: Object.values(stats).reduce((n, x) => n + x.w, 0), strongWins: stats[2]?.w || 0, learned: act.learned,
+    wins: Object.values(stats).reduce((n, x) => n + x.w, 0), strongWins: (stats[3]?.w || 0) + (stats[4]?.w || 0), learned: act.learned,
   };
 }
 function checkAch(silent = false) {
@@ -1831,7 +2280,7 @@ function recommendations() {
   if (nextL) out.push({ ic: 'book', t: `Урок «${nextL.title}»`, s: `${SECTIONS.find((x) => x.lessons.includes(nextL)).title} · следующий по порядку`, h: `#/lesson/${nextL.id}` });
   if (!rating.n) out.push({ ic: 'bolt', t: 'Узнай свой рейтинг', s: 'Реши несколько задач — сложность подстроится под тебя', h: '#/puzzle/random' });
   else if (!nextL) {
-    const lv = stats[1]?.w ? 2 : stats[0]?.w ? 1 : 0;
+    const lv = Math.min(4, Math.max(1, ...[0, 1, 2, 3].filter((k) => stats[k]?.w).map((k) => k + 1)));
     out.push({ ic: null, glyph: '♞', t: `Партия с соперником «${LEVELS[lv].name}»`, s: 'Проверь знания в игре', h: '#/play/new' });
   }
   return out.slice(0, 3);
@@ -2016,6 +2465,9 @@ const palette = createPalette({
     if (!G.states.length) loadGame();
     if (G.states.length > 1 && gameActive()) A('Продолжить партию', 'play', '#/play', `ход ${Math.floor(G.moves.length / 2) + 1}`, 'игра компьютер');
     A('Новая партия', 'plus', '#/play/new', '', 'игра компьютер сыграть');
+    A('Мои партии', 'history', '#/games', archive.length ? `${archive.length}` : '', 'архив разбор анализ pgn');
+    out.push({ group: 'Действия', title: 'Загрузить партию (PGN)', icon: icon('upload'), keywords: 'импорт разбор анализ lichess chess.com', run: () => { location.hash = '#/games'; setTimeout(openImport, 0); } });
+    if (archive[0]) A('Разобрать последнюю партию', 'chart', `#/review/${archive[0].id}`, '', 'анализ ошибки');
     A('Случайная задача', 'bolt', '#/puzzle/random', rating.n ? `рейтинг ${rating.r}` : '', 'решать');
     const due = dueIds().length;
     if (due) A('Работа над ошибками', 'repeat', '#/puzzle/review', `${due}`, 'повторение');
@@ -2048,9 +2500,9 @@ const PROFILE = 'chess-tutor-profile';
 let profile = load(PROFILE, null);
 const PLACEMENT = [
   { name: 'Только начинаю', text: 'Пока не знаю, как ходят фигуры', from: 'board', rating: 600, play: 0 },
-  { name: 'Знаю, как ходят фигуры', text: 'Путаюсь в шахе, мате и рокировке', from: 'check', rating: 750, play: 0 },
-  { name: 'Играю иногда', text: 'Правила знаю, но часто теряю фигуры', from: 'value', rating: 950, play: 1 },
-  { name: 'Играю уверенно', text: 'Знаю вилки и связки, хочу практики', from: 'fork', rating: 1250, play: 2, puzzles: true },
+  { name: 'Знаю, как ходят фигуры', text: 'Путаюсь в шахе, мате и рокировке', from: 'check', rating: 750, play: 1 },
+  { name: 'Играю иногда', text: 'Правила знаю, но часто теряю фигуры', from: 'value', rating: 950, play: 2 },
+  { name: 'Играю уверенно', text: 'Знаю вилки и связки, хочу практики', from: 'fork', rating: 1250, play: 3, puzzles: true },
 ];
 let placement = null;
 // Приветствие — только совсем новому ученику; у кого уже есть прогресс, его не видят.
@@ -2145,7 +2597,7 @@ if (standalone() || engaged()) persistStorage();
 
 // ---------------- Навигация ----------------
 // Глубина экрана: при возврате «наверх» анимация идёт в обратную сторону
-const DEPTH = { '': 0, welcome: 0, progress: 1, lessons: 1, puzzles: 1, play: 1, lesson: 2, puzzle: 2 };
+const DEPTH = { '': 0, welcome: 0, progress: 1, lessons: 1, puzzles: 1, play: 1, games: 1, lesson: 2, puzzle: 2, review: 2 };
 let lastDepth = 0;
 function route() {
   const h = location.hash || '#/';
@@ -2159,6 +2611,7 @@ function route() {
   if (page !== 'play') { clearTimeout(compTimer); G.thinking = false; }
   if (page !== 'lesson') clearTimeout(L.timer);
   if (page !== 'puzzle') clearTimeout(Z.timer);
+  if (page !== 'review') RV.run++; // ушли с разбора — анализ останавливается (продолжится при возврате)
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
   else if (page === 'lessons') { $('#lessons').hidden = false; renderLessons(); }
   else if (page === 'progress') { $('#progress').hidden = false; renderProgress(); }
@@ -2169,10 +2622,12 @@ function route() {
     $('#play').hidden = false; openPlay();
   }
   else if (page === 'puzzles') { $('#puzzles').hidden = false; renderPuzzleList(); }
+  else if (page === 'games') { $('#games').hidden = false; renderGames(); }
+  else if (page === 'review') { $('#review').hidden = false; openReview(id); }
   else if (page === 'puzzle') { $('#puzzle').hidden = false; openPuzzle(id, h.split('/')[3] ? +h.split('/')[3] - 1 : undefined); }
   else if (page === 'welcome' || needsWelcome()) { $('#welcome').hidden = false; renderWelcome(); }
   else { $('#home').hidden = false; renderHome(); }
-  document.body.dataset.nav = !$('#welcome').hidden ? 'welcome' : page === 'lesson' ? 'lessons' : page === 'puzzle' ? (id === 'random' ? 'random' : 'puzzles') : page || 'home';
+  document.body.dataset.nav = !$('#welcome').hidden ? 'welcome' : page === 'lesson' ? 'lessons' : page === 'puzzle' ? (id === 'random' ? 'random' : 'puzzles') : page === 'review' ? 'games' : page || 'home';
   renderSide();
   window.scrollTo(0, 0);
   $('#main').scrollTop = 0;
@@ -2192,6 +2647,7 @@ function renderSide() {
   $('#side-due').classList.toggle('badge', !!due);
   if (!G.states.length) loadGame();
   $('#side-play').textContent = G.states.length > 1 && gameActive() ? 'идёт' : '';
+  $('#side-games').textContent = archive.length ? `${archive.length}` : '';
 }
 const wide = matchMedia('(min-width: 960px)');
 wide.addEventListener('change', renderSide);

@@ -25,6 +25,7 @@
     <a class="side-link" data-nav="random" href="#/puzzle/random"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Решать задачи</span><em id="side-rating" class="tnum"></em></a>
     <a class="side-link" data-nav="puzzles" href="#/puzzles"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v2.5a1.5 1.5 0 0 0 3 0V3h4v7h-2.5a1.5 1.5 0 0 0 0 3H21v8h-7v-2.5a1.5 1.5 0 0 0-3 0V21H3v-8h2.5a1.5 1.5 0 0 0 0-3H3V3h7"/></svg><span>Задачи и этюды</span><em id="side-due" class="tnum"></em></a>
     <a class="side-link" data-nav="play" href="#/play"><span class="glyph">♞︎</span><span>Партия</span><em id="side-play"></em></a>
+    <a class="side-link" data-nav="games" href="#/games"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span>Мои партии</span><em id="side-games"></em></a>
     <div class="side-foot">
       <button class="side-link" id="side-sound" type="button"></button>
       <button class="side-link" id="side-keys" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>Горячие клавиши</span><kbd>?</kbd></button>
@@ -171,7 +172,7 @@
     <header class="bar-top">
       <a href="#/" class="back" id="setup-back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
       <h2>Новая партия</h2>
-      <span></span>
+      <a href="#/games" class="icon-btn" aria-label="Мои партии" title="Мои партии"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></a>
     </header>
     <div class="setup-body">
       <h3 class="setup-h">Играю за</h3>
@@ -219,6 +220,39 @@
       <button id="play-hint" aria-keyshortcuts="H" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg><span>Подсказка</span></button>
       <button id="btn-end" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg><span>Сдаться</span></button>
     </nav>
+  </section>
+
+  <!-- Мои партии -->
+  <section id="games" class="screen" hidden>
+    <header class="bar-top">
+      <a href="#/" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
+      <h2>Мои партии</h2>
+      <span></span>
+    </header>
+    <div id="games-list" class="lesson-list"></div>
+    <button id="games-import" class="btn ghost big games-import" aria-keyshortcuts="I"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M5 19h14"/></svg><span>Загрузить партию (PGN)</span></button>
+    <p class="credit">Разберём любую партию: свою из Lichess или Chess.com, или партию чемпиона из книги.</p>
+  </section>
+
+  <!-- Разбор партии -->
+  <section id="review" class="screen" hidden>
+    <header class="bar-top">
+      <a href="#/games" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
+      <h2>Разбор партии</h2>
+      <button id="rv-export" class="icon-btn" aria-label="Запись партии (PGN)" title="Запись партии (PGN)" aria-keyshortcuts="E"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></button>
+    </header>
+    <div id="rv-sum" class="rv-sum"></div>
+    <div class="board-wrap"><div id="rv-board" class="board"></div></div>
+    <div id="rv-graph" class="rv-graph" role="slider" aria-label="График оценки: нажми, чтобы перейти к ходу"></div>
+    <div id="rv-card" class="card rv-card" aria-live="polite"></div>
+    <nav class="rv-nav">
+      <button id="rv-first" class="tool sm" aria-label="К началу"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 6l-7 6 7 6"/></svg></button>
+      <button id="rv-prev" class="tool sm" aria-label="Предыдущий ход"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+      <button id="rv-mistake" class="tool wide" aria-keyshortcuts="N"><span>Следующая ошибка</span></button>
+      <button id="rv-next" class="tool sm" aria-label="Следующий ход"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+      <button id="rv-last" class="tool sm" aria-label="К концу"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 6l7 6-7 6"/></svg></button>
+    </nav>
+    <div id="rv-moves" class="rv-moves"></div>
   </section>
   </main>
 
