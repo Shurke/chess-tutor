@@ -307,6 +307,8 @@ console.log('\nпрогресс');
   let err = '';
   try { P.parseBackup('{"foo":1}'); } catch (e) { err = e.message; }
   check(err.includes('не файл'), 'чужой файл отклоняется');
+}
+
 // ---------------- сильный движок (js/ai.js) ----------------
 console.log('\nдвижок');
 {
