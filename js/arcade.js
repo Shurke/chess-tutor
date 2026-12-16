@@ -3,6 +3,7 @@
 // Зависимости из app.js приходят в createArcade(x), чтобы не было циклического импорта.
 import * as C from './chess.js';
 import * as D from './drills.js';
+import * as FX from './fx.js';
 
 const EMPTY = '8/8/8/8/8/8/8/8 w - - 0 1';
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -314,7 +315,7 @@ export function createArcade(x) {
     const head = res.isNew && res.prev ? 'Новый рекорд!' : res.isNew ? 'Первый результат записан.' : `Рекорд: ${res.best}.`;
     text(`<b class="drill-big tnum">${R.score}</b> ${plural(R.score, ...unit)}. <b>${head}</b>${res.isNew && res.prev ? ` Прошлый — ${res.prev}.` : ''}`);
     feedback(pts ? `+${pts} ${plural(pts, 'очко', 'очка', 'очков')} к цели дня` : '', 'ok');
-    if (res.isNew && res.prev) { S.play('success'); board.celebrate(); }
+    if (res.isNew && res.prev) { S.play('fanfare'); board.celebrate(); setTimeout(() => FX.confetti(1.1), 250); }
     hud();
     actions([['start', 'Ещё раз', 'primary'], ['list', 'К тренировкам', 'ghost']]);
     if (R.misses.length) {

@@ -85,7 +85,7 @@ const GEN = { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', 
 // Разыгрываем вариант и считаем, сколько материала потеряла/приобрела сторона color.
 // Конец варианта может оборваться посреди размена, поэтому итог берём в последней «спокойной» точке
 // (следующий ход — не взятие), а взаимные размены одинаковых фигур не считаем.
-function playLine(st, all, color, max) {
+export function playLine(st, all, color, max) {
   const ucis = all.slice(0, max), cut = all.length > max;
   let s = st;
   const sans = [], steps = [];

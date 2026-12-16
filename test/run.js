@@ -12,6 +12,7 @@ import * as AI from '../js/ai.js';
 import * as V from '../js/review.js';
 import * as T from '../js/tablebase.js';
 import * as D from '../js/drills.js';
+import * as K from '../js/coach.js';
 import { SPRINT_PUZZLES } from '../js/sprint-puzzles.js';
 
 let failures = 0;
@@ -537,6 +538,85 @@ console.log('Service worker: офлайн-кэш');
   const absent = assets.filter((a) => a !== './' && !existsSync(new URL(a, root)));
   check(!absent.length, `все файлы из списка существуют${absent.length ? ': нет ' + absent.join(', ') : ''}`);
   check(/cache: 'reload'/.test(sw), 'установка берёт файлы мимо HTTP-кэша');
+}
+
+console.log('Персональный тренер');
+{
+  const check = (c, m) => (c ? ok(m) : fail(m));
+  const an = (st) => { const r = AI.analyse(st, { time: 200 }); return { s: r.score, m: r.mate, b: r.move, pv: r.pv }; };
+  const motif = (fen, u, ply = 30) => {
+    const st = C.parseFEN(fen), m = C.legalMoves(st).find((x) => C.uci(x) === u);
+    return K.classify(st, m, an(st), an(C.makeMove(st, m)), ply);
+  };
+  check(motif('rnbqkbnr/ppp2ppp/8/3pp3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3', 'd1g4') === 'hanging', 'ферзь под боем — «фигура под боем»');
+  check(motif('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', 'a1a7') === 'mateMissed', 'упущенный мат по последней горизонтали');
+  check(motif('r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', 'e1e2') === 'fork', 'упущенная вилка конём');
+  check(motif('rnbqkb1r/pppp1ppp/8/4n3/8/8/PPPPQPPP/RNB1KBNR w KQkq - 0 1', 'a2a3') === 'free', 'не взял незащищённого коня');
+  check(motif('4r1k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1', 'd1d7') === 'mateAllowed', 'пропущенная угроза мата');
+  check(K.isEndgame(C.parseFEN('8/5pk1/8/8/8/8/5PK1/3R4 w - - 0 1')) && !K.isEndgame(C.parseFEN(O.START_FEN)), 'эндшпиль распознаётся');
+  const op = K.openingOf('e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 a2a3'.split(' '), 'w');
+  check(op && op.id.startsWith('italian') && op.m === 6 && op.dev, 'партия по Итальянской: ученик вышел из линии на 7-м полуходе');
+
+  // Партия, где белые зевают ферзя: ошибки попадают в «Мои ошибки»
+  const T0 = new Date('2026-12-14T15:00').getTime();
+  const ucis = 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f7'.split(' ');
+  const states = [C.parseFEN(O.START_FEN)], moves = [];
+  for (const u of ucis) { const m = V.fromUci(states.at(-1), u); moves.push(m); states.push(C.makeMove(states.at(-1), m)); }
+  const A = states.map((st) => (C.status(st) === 'mate' ? { s: -30000, m: 0, b: null, pv: [] } : an(st)));
+  const J = moves.map((_, k) => V.judge(states, moves, A, k));
+  const s = K.fresh();
+  const g = { id: 1, human: 'b', date: T0, res: 'loss', states, moves, A, J };
+  const added = K.harvest(s, g, T0);
+  check(added.length >= 1 && s.mist[added[0]].motif && s.games[1], `ошибка из партии сохранена (${added.map((id) => s.mist[id].motif).join(', ')})`);
+  check(K.harvest(s, g, T0).length === 0, 'партия не разбирается дважды');
+  const id = added[0];
+  check(K.dueMistakes(s, T0).includes(id), 'новая ошибка ждёт повторения в тот же день');
+  let r = K.answer(s, id, false, T0);
+  check(r.next === 1 && !K.dueMistakes(s, T0 + 3600e3).includes(id) && K.dueMistakes(s, T0 + 864e5).includes(id), 'неверный ответ — повтор завтра');
+  let t = T0 + 864e5;
+  for (const gap of K.INTERVALS) { r = K.answer(s, id, true, t); t += gap * 864e5; }
+  check(!r.fixed && s.mist[id].st === K.INTERVALS.length, 'чистые решения: 1, 3, 7, 21 день');
+  check(!K.answer(s, id, true, t - 864e5 * 5).next && !s.mist[id].done, 'досрочное решение не сдвигает расписание');
+  r = K.answer(s, id, true, t);
+  check(r.fixed && s.mist[id].done && K.mistakeStats(s, t).fixed === 1, 'после всех повторений ошибка исправлена');
+  check(K.weekRec(s, t).fx === 1, 'исправленная ошибка попадает в отчёт недели');
+  check(K.altOk({ s0: 150, motif: 'tactic' }, { s: -140, m: null }) && !K.altOk({ s0: 150, motif: 'tactic' }, { s: 200, m: null }), 'другой сильный ход засчитывается, слабый — нет');
+  check(!K.altOk({ s0: 9990, motif: 'mateMissed' }, { s: -900, m: null }), 'упущенный мат засчитывается только матом');
+
+  // Профиль, главная мысль и план
+  const s2 = K.fresh();
+  for (let i = 0; i < 4; i++) s2.games[i] = { at: T0 - i * 864e5, n: 20, acc: 70, bl: 2, mi: 1, m: { hanging: 2, fork: i % 2 } };
+  const themes = { fork: { n: 20, c: 16 }, mate1: { n: 12, c: 11 } };
+  const prof = K.profile(s2, { themes });
+  const safety = prof.find((x) => x.id === 'safety');
+  check(safety.score < 30 && K.weakest(prof).id === 'safety', `зевки в каждой партии — внимательность самая слабая (${safety.score})`);
+  check(prof.find((x) => x.id === 'vision').score === null, 'без данных навык не оценивается');
+  const head = K.headline(s2, prof);
+  check(head.motif === 'hanging' && /4 из 4/.test(head.text), `главная мысль опирается на факты: «${head.text}»`);
+  const names = { set: (x) => x, lesson: (x) => x };
+  const ctx = { prof, goal: 10, mistDue: 3, rvDue: 0, opDue: 1, nextLesson: { id: 'castle', title: 'Рокировка' }, lessons: {}, themes, gamesTotal: 4, lastGameDays: 0, names };
+  const plan = K.buildPlan(s2, ctx);
+  check(plan[0].kind === 'mist' && plan.some((x) => x.id === 'lesson:hanging') && plan.some((x) => x.kind === 'focus' && x.ref === 'material'), `план: свои ошибки, урок и задачи по слабому месту (${plan.map((x) => x.id).join(', ')})`);
+  check(plan.length <= 5 && plan.every((x) => x.why && x.why.length > 20), 'у каждого пункта плана есть объяснение');
+  const s3 = K.fresh();
+  const p3 = K.buildPlan(s3, { ...ctx, prof: K.profile(s3, {}), mistDue: 0, opDue: 0, gamesTotal: 0, lastGameDays: null });
+  check(p3.some((x) => x.kind === 'random') && p3.some((x) => x.kind === 'lesson'), 'новичку: урок и задачи своего уровня, чтобы узнать его');
+  const n1 = K.todayPlan(s2, ctx, T0).length;
+  const day1b = K.todayPlan(s2, { ...ctx, rvDue: 2 }, T0 + 3600e3);
+  check(day1b.length === n1 + 1 && day1b[0].kind === 'rv' && K.todayPlan(s2, ctx, T0 + 864e5)[0].kind === 'mist', 'план стоит весь день, новое повторение дописывается, завтра — новый план');
+
+  // Отчёт недели
+  const act = P.fresh();
+  const wk = K.weekKey(T0);
+  check(wk === '2026-12-14' && K.weekKey(new Date('2026-12-20T23:00').getTime()) === '2026-12-14', 'неделя начинается с понедельника');
+  for (const [k, pts] of [['2026-12-14', 6], ['2026-12-15', 12], ['2026-12-16', 3], ['2026-12-08', 5]]) act.days[k] = { pts, p: pts, l: 0, g: 0, w: 0, goal: 5 };
+  act.hist = [[Math.round(new Date('2026-12-10T12:00').getTime() / 1000), 900], [Math.round(new Date('2026-12-15T12:00').getTime() / 1000), 960]];
+  const rep = K.weekReport(act, s2, wk, { prof }, names);
+  const txt = rep.insights.map((x) => x.text).join(' ');
+  check(rep.cur.active === 3 && rep.prev.active === 1 && /на 2 больше/.test(txt), 'отчёт: дни занятий и сравнение с прошлой неделей');
+  check(/вырос на 60: 900 → 960/.test(txt), 'отчёт: рост рейтинга за неделю');
+  check(/вторник: 12/.test(txt) && rep.focus?.skill === 'safety', 'отчёт: лучший день и фокус следующей недели');
+  check(K.load('{bad').mist && K.load('{"mist":null}').mist, 'испорченные данные не ломают загрузку');
 }
 
 console.log(failures ? `\n${failures} ошибок` : '\nВсё в порядке');

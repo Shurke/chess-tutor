@@ -20,6 +20,7 @@
     <div class="side-brand"><span class="side-logo glyph">♞︎</span><span><b>Шахматы</b><small>Учебник</small></span></div>
     <button class="side-search" id="side-search" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Поиск</span><kbd class="kbd-mod">⌘K</kbd></button>
     <a class="side-link" data-nav="home" href="#/"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8M5 9.5V21h14V9.5"/></svg><span>Главная</span></a>
+    <a class="side-link" data-nav="coach" href="#/coach"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8zM5 2.5l.6 1.4L7 4.5l-1.4.6L5 6.5l-.6-1.4L3 4.5l1.4-.6z"/></svg><span>Тренер</span><em id="side-coach" class="tnum"></em></a>
     <a class="side-link" data-nav="progress" href="#/progress"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-5 3 3 5-6"/></svg><span>Прогресс</span><em id="side-streak" class="tnum streak-em"></em></a>
     <a class="side-link" data-nav="lessons" href="#/lessons"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M8 7h8M8 11h6"/></svg><span>Уроки</span><em id="side-lessons" class="tnum"></em></a>
     <a class="side-link" data-nav="openings" href="#/openings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 5h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg><span>Дебюты</span><em id="side-openings" class="tnum"></em></a>
@@ -29,6 +30,7 @@
     <a class="side-link" data-nav="play" href="#/play"><span class="glyph">♞︎</span><span>Партия</span><em id="side-play"></em></a>
     <a class="side-link" data-nav="games" href="#/games"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span>Мои партии</span><em id="side-games"></em></a>
     <div class="side-foot">
+      <button class="side-link" id="side-look" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></svg><span>Оформление</span></button>
       <button class="side-link" id="side-sound" type="button"></button>
       <button class="side-link" id="side-keys" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>Горячие клавиши</span><kbd>?</kbd></button>
     </div>
@@ -41,6 +43,7 @@
         <h1>Шахматы</h1>
         <p class="sub">Учебник для начинающих</p>
       </div>
+      <button class="icon-btn top-look" id="home-look" aria-label="Оформление"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></svg></button>
       <button class="icon-btn top-search" id="home-search" aria-label="Поиск"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
     </header>
     <a id="hero" class="hero" href="#/lessons">
@@ -48,6 +51,7 @@
       <span class="hero-text"><small id="hero-kicker"></small><b id="hero-title"></b><span id="hero-sub"></span><span class="hero-go" id="hero-go"></span></span>
     </a>
     <section class="today" id="today" aria-label="Сегодня"></section>
+    <a class="coach-card" id="coach-card" href="#/coach"></a>
     <a class="stats" id="stats" href="#/progress" aria-label="Весь прогресс"></a>
     <div id="install-card"></div>
     <a class="play-card alt" href="#/lessons">
@@ -105,6 +109,34 @@
     <p id="drill-feedback" class="feedback" aria-live="polite"></p>
     <div class="actions" id="drill-actions"></div>
     <div id="drill-misses"></div>
+  </section>
+
+  <!-- Тренер: главная мысль, план дня с объяснениями, профиль навыков, свои ошибки, отчёт за неделю -->
+  <section id="coach" class="screen" hidden>
+    <header class="bar-top">
+      <a href="#/" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
+      <h2>Тренер</h2>
+      <span></span>
+    </header>
+    <div id="coach-body"></div>
+  </section>
+
+  <!-- Мои ошибки: позиции из своих партий -->
+  <section id="cm" class="screen" hidden>
+    <header class="bar-top">
+      <a href="#/coach" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
+      <h2>Мои ошибки</h2>
+      <span id="cm-step" class="step-count"></span>
+    </header>
+    <div class="card text-card"><p id="cm-text"></p><p id="cm-tag" class="cm-tag"></p></div>
+    <div class="board-wrap"><div id="cm-board" class="board"></div></div>
+    <p id="cm-feedback" class="feedback" aria-live="polite"></p>
+    <div class="actions">
+      <button id="cm-hint" aria-keyshortcuts="H" class="btn ghost">Подсказка</button>
+      <button id="cm-show" class="btn ghost" hidden>Показать ход</button>
+      <button id="cm-next" aria-keyshortcuts="N" class="btn primary" hidden>Дальше</button>
+    </div>
+    <div id="cm-more"></div>
   </section>
 
   <!-- Прогресс: серия, цель дня, рейтинг, темы, достижения, резервная копия -->
