@@ -525,5 +525,19 @@ console.log('\nдебюты');
   check(P.dayOf(a, '2026-12-10').pts === P.POINTS.opening && P.dayOf(a, '2026-12-10').o === 1, 'дебют приносит очки в цель дня');
 }
 
+console.log('Service worker: офлайн-кэш');
+{
+  const check = (c, m) => (c ? ok(m) : fail(m));
+  const { readFileSync, readdirSync, existsSync } = await import('node:fs');
+  const root = new URL('../', import.meta.url);
+  const sw = readFileSync(new URL('sw.js', root), 'utf8');
+  const assets = JSON.parse(sw.match(/const ASSETS = (\[[\s\S]*?\]);/)[1].replace(/'/g, '"').replace(/,\s*\]/, ']'));
+  const missing = readdirSync(new URL('js/', root)).filter((f) => f.endsWith('.js') && !assets.includes(`js/${f}`));
+  check(!missing.length, `все модули в кэше${missing.length ? ': нет ' + missing.join(', ') : ''}`);
+  const absent = assets.filter((a) => a !== './' && !existsSync(new URL(a, root)));
+  check(!absent.length, `все файлы из списка существуют${absent.length ? ': нет ' + absent.join(', ') : ''}`);
+  check(/cache: 'reload'/.test(sw), 'установка берёт файлы мимо HTTP-кэша');
+}
+
 console.log(failures ? `\n${failures} ошибок` : '\nВсё в порядке');
 process.exit(failures ? 1 : 0);

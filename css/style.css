@@ -169,6 +169,9 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
   border-radius: 10px; overflow: hidden; contain: layout paint;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, .16), 0 2px 3px rgba(var(--sh), .12), 0 10px 20px -6px rgba(var(--sh), .2), 0 28px 48px -16px rgba(var(--sh), .3);
 }
+/* на тренировках и в дебютах над доской больше строк (счёт, вкладки, ходы) — доска чуть меньше, чтобы кнопки влезали без прокрутки */
+#drill .board { --size: min(calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)), 528px, calc(100dvh - 372px)); }
+#opening .board { --size: min(calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)), 528px, calc(100dvh - 400px)); }
 /* внутренний блик по краю доски — ощущение стекла/лака */
 .board::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 3;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 0 0 1px rgba(255, 255, 255, .08), inset 0 -1px 0 rgba(0, 0, 0, .12); }

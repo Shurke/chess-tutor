@@ -1,6 +1,6 @@
 // Офлайн и мгновенный запуск: отвечаем из кэша сразу, а свежую версию тихо докачиваем в фоне
 // (stale-while-revalidate). Обновление видно со следующего открытия; после изменения файлов меняйте VERSION.
-const VERSION = 'chess-tutor-v21';
+const VERSION = 'chess-tutor-v22';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/chess.js', 'js/lessons.js', 'js/puzzles.js', 'js/rating.js',
   'js/icons.js', 'js/palette.js', 'js/sound.js', 'js/engine.js', 'js/engine-worker.js', 'js/progress.js', 'js/tablebase.js',
@@ -9,7 +9,7 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -24,7 +24,8 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
   e.respondWith(caches.open(VERSION).then(async (cache) => {
     const hit = await cache.match(e.request, { ignoreSearch: true });
-    const net = fetch(e.request)
+    // мимо HTTP-кэша браузера (no-cache = сверка по ETag), иначе можно надолго закэшировать смесь старых и новых модулей
+    const net = fetch(e.request, e.request.mode === 'navigate' ? undefined : { cache: 'no-cache' })
       .then((res) => { if (res.ok && res.type === 'basic') cache.put(e.request, res.clone()); return res; })
       .catch(() => hit);
     if (hit) { e.waitUntil(net); return hit; }

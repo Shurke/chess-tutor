@@ -296,6 +296,73 @@ console.log('Дебюты: изучение, проверка по памяти,
   check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
 }
 
+console.log('Все экраны и ошибочные адреса открываются без ошибок');
+for (const [name, opts] of [['телефон', devices['iPhone 13']], ['десктоп', { viewport: { width: 1440, height: 900 } }]]) {
+  const p = await page(opts, KNOWN);
+  await p.goto(URL0);
+  const blank = [];
+  for (const h of ['#/', '#/lessons', '#/lesson/0', '#/lesson/nope', '#/puzzles', '#/puzzle/random', '#/puzzle/daily', '#/puzzle/review',
+    '#/puzzle/mate1/9999', '#/puzzle/nope/1', '#/puzzle/studies/1', '#/play/new', '#/play', '#/games', '#/review/nope', '#/progress',
+    '#/arcade', '#/drill/sprint5', '#/drill/knight', '#/drill/checks', '#/drill/nope', '#/openings', '#/opening/review', '#/opening/nope',
+    '#/opening/italian/99', '#/nope']) {
+    await go(p, h);
+    if (!(await p.evaluate(() => !!document.querySelector('.screen:not([hidden])')))) blank.push(h);
+  }
+  check(!blank.length && !p.errors.length, `${name}${blank.length ? ': пусто ' + blank.join(' ') : ''}${p.errors.length ? ' ' + p.errors.join('; ') : ''}`);
+}
+
+console.log('Итог партии и импорт позиции');
+{
+  const mate = () => { if (!sessionStorage.x) { sessionStorage.x = 1; localStorage.setItem('chess-tutor-game', JSON.stringify({ moves: [], level: 0, human: 'w', start: '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1' })); } };
+  const p = await page(devices['iPhone 13'], () => { localStorage.setItem('chess-tutor-profile', '{"level":null}'); localStorage.setItem('chess-tutor-coach', '0'); });
+  await p.addInitScript(mate);
+  await p.goto(URL0 + '#/play');
+  await p.waitForTimeout(300);
+  await p.click('#play-board [aria-label^="a1,"]');
+  await p.click('#play-board [aria-label^="a8,"]');
+  await p.waitForTimeout(1000);
+  check(await visible(p, '#sheet .result'), 'после мата показан итог партии');
+  await p.keyboard.press('Escape');
+  {
+    const q = await page(devices['iPhone 13'], () => { localStorage.setItem('chess-tutor-profile', '{"level":null}'); localStorage.setItem('chess-tutor-coach', '0'); });
+    await q.addInitScript(mate);
+    await q.goto(URL0 + '#/play');
+    await q.waitForTimeout(300);
+    await q.click('#play-board [aria-label^="a1,"]');
+    await q.click('#play-board [aria-label^="a8,"]');
+    await go(q, '#/puzzles');
+    await q.waitForTimeout(800);
+    check(!(await visible(q, '#sheet .result')), 'итог партии не всплывает, если сразу уйти на другой экран');
+  }
+
+  await go(p, '#/games');
+  await p.click('#games-import');
+  await p.fill('#pgn-in', 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3');
+  await p.click('#sheet [data-act="go"]');
+  await p.waitForTimeout(400);
+  const g = await p.evaluate(() => JSON.parse(localStorage.getItem('chess-tutor-game')));
+  check(await p.evaluate(() => location.hash) === '#/play' && g.start?.startsWith('r1bqkbnr/pppp1ppp/2n5') && g.human === 'w', 'строка FEN открывает партию с этой позиции');
+  await go(p, '#/games');
+  await p.click('#games-import');
+  await p.fill('#pgn-in', '8/8/8/8/8/8/8/8 w - - 0 1');
+  await p.click('#sheet [data-act="go"]');
+  await p.waitForTimeout(200);
+  check(await visible(p, '#sheet .sheet-err'), 'позиция без королей не принимается');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+}
+
+console.log('Маленький экран: главные кнопки видны без прокрутки');
+{
+  const p = await page({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true }, KNOWN);
+  await p.goto(URL0);
+  const hidden = [];
+  for (const [h, sel] of [['#/drill/sprint3', '#drill-actions [data-act="start"]'], ['#/drill/squares', '#drill-actions [data-act="start"]'], ['#/puzzle/mate1/1', '#pz-next'], ['#/lesson/board', '#btn-next'], ['#/opening/italian/1', '#op-retry']]) {
+    await go(p, h, 400);
+    if (await p.evaluate((s) => { const e = document.querySelector(s); return !e || e.getBoundingClientRect().bottom > innerHeight; }, sel)) hidden.push(h);
+  }
+  check(!hidden.length, `iPhone SE 2${hidden.length ? ': ' + hidden.join(' ') : ''}`);
+}
+
 console.log('Вёрстка: нет горизонтальной прокрутки');
 for (const [name, opts] of [['iPhone SE', devices['iPhone SE']], ['iPhone 13', devices['iPhone 13']], ['iPhone 13 боком', devices['iPhone 13 landscape']], ['десктоп', { viewport: { width: 1280, height: 800 } }]]) {
   const p = await page(opts, KNOWN);

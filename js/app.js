@@ -1155,7 +1155,8 @@ function finishGame() {
   setTimeout(() => S.play(res === 'win' ? 'end' : 'error'), s === 'resign' ? 0 : 500);
   const why = s === 'mate' ? (res === 'win' ? 'Ты поставил мат. Отличная партия!' : 'Компьютер поставил мат. Посмотри, где была ошибка, — можно вернуть ходы назад.')
     : s === 'resign' ? 'Ты сдал партию.' : DRAW_MSG[s];
-  setTimeout(() => openSheet(`
+  const gameSt = G.states.at(-1);
+  setTimeout(() => $('#play').hidden || G.states.at(-1) !== gameSt || openSheet(`
     <div class="result ${res}">
       <div class="result-icon">${RESULT[res].icon}</div>
       <h3>${RESULT[res].title}</h3>
@@ -1533,7 +1534,7 @@ $('#games-import').onclick = () => openImport();
 function openImport(err = '', text = '') {
   openSheet(`
     <h3 class="sheet-title">Загрузить партию</h3>
-    <p class="sheet-note">Вставь запись партии в формате PGN — например, из Lichess или Chess.com. Компьютер разберёт каждый ход.</p>
+    <p class="sheet-note">Вставь запись партии в формате PGN — например, из Lichess или Chess.com. Компьютер разберёт каждый ход. А строку FEN можно сразу сыграть с компьютером.</p>
     <textarea id="pgn-in" class="pgn-box" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 …">${esc(text)}</textarea>
     <p class="sheet-err" ${err ? '' : 'hidden'}>${esc(err)}</p>
     <button class="btn primary big" data-act="go">Разобрать</button>
@@ -1548,7 +1549,24 @@ function openImport(err = '', text = '') {
   }, 'import');
   setTimeout(() => $('#pgn-in')?.focus(), 50);
 }
+// Одна строка FEN без ходов: позицию не разобрать, но можно сразу сыграть её с компьютером
+function fenPosition(text) {
+  const t = String(text).trim();
+  if (!/^([pnbrqkPNBRQK1-8]{1,8}\/){7}[pnbrqkPNBRQK1-8]{1,8}(\s+[wb](\s+\S+){0,4})?$/.test(t)) return null;
+  const st = C.parseFEN(t);
+  const kings = (k) => st.b.filter((p) => p === k).length;
+  if (st.b.length !== 64 || kings('K') !== 1 || kings('k') !== 1) return null;
+  if ([...st.b.slice(0, 8), ...st.b.slice(56)].some((p) => p === 'P' || p === 'p')) return null;
+  // права на рокировку — только если король и ладья на своих полях; взятие на проходе не переносим
+  const can = { K: st.b[60] === 'K' && st.b[63] === 'R', Q: st.b[60] === 'K' && st.b[56] === 'R', k: st.b[4] === 'k' && st.b[7] === 'r', q: st.b[4] === 'k' && st.b[0] === 'r' };
+  st.castling = [...(st.castling || '')].filter((c) => can[c]).join('') || '-';
+  st.ep = -1;
+  if (C.inCheck(st, st.turn === 'w' ? 'b' : 'w') || !C.legalMoves(st).length) return null;
+  return st;
+}
 function importPGN(text) {
+  const pos = fenPosition(text);
+  if (pos) { playPosition(pos, pos.turn, settings.level); return; }
   let g;
   try { g = V.parsePGN(text); } catch (err) { openImport(err.message, text); return; }
   const h = g.headers;
@@ -1828,6 +1846,9 @@ function drawArrows(board, arrows) {
 async function playFrom(k) {
   const st = RV.states[k];
   if (!st) return;
+  playPosition(st, RV.e.human || st.turn, RV.e.imported ? settings.level : RV.e.level ?? settings.level, 'Твой ход: найди продолжение получше');
+}
+async function playPosition(st, human, level, mine = 'Позиция поставлена. Твой ход') {
   if (G.states.length && gameActive() && G.moves.length >= 2) {
     const ok = await ask('Начать партию с этой позиции? Текущая партия будет закрыта.', [
       { label: 'Отмена', value: false, cls: 'txt' },
@@ -1836,12 +1857,13 @@ async function playFrom(k) {
     if (!ok) return;
   }
   clearTimeout(compTimer);
-  G.human = RV.e.human || st.turn;
-  G.level = RV.e.imported ? settings.level : RV.e.level ?? settings.level;
+  G.human = human;
+  G.level = level;
+  closeSheet();
   G.thinking = false; G.resigned = false; G.recorded = false; G.id = 0;
   resetGame(C.toFEN(st));
   saveGame();
-  toast(st.turn === G.human ? 'Твой ход: найди продолжение получше' : 'Позиция поставлена. Компьютер ходит первым');
+  toast(st.turn === G.human ? mine : 'Позиция поставлена. Компьютер ходит первым');
   location.hash = '#/play';
 }
 
@@ -2102,7 +2124,7 @@ function startPuzzle() {
   // Сторона ученика — та, что ходит после первого хода соперника (в этюдах — сразу).
   const me = Z.p.pre ? (Z.st.turn === 'w' ? 'b' : 'w') : Z.st.turn;
   pzBoard.flip = me === 'b';
-  $('#puzzle-step').textContent = Z.set.random ? `★ ${ratingText()}` : Z.set.daily ? new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : `${Z.k + 1}/${Z.set.puzzles.length}`;
+  $('#puzzle-step').textContent = Z.set.random ? `★ ${ratingText()}` : Z.set.daily ? new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '') : `${Z.k + 1}/${Z.set.puzzles.length}`;
   const who = me === 'w' ? 'Ход белых' : 'Ход чёрных';
   const src = Z.set.review ? Z.set.src[Z.k] : Z.set;
   $('#puzzle-text').innerHTML = src.study
@@ -2140,7 +2162,7 @@ function myTurn() { Z.turnAt = Date.now(); }
 
 function pzButtons() {
   $('#pz-hint').hidden = Z.solved;
-  $('#pz-next').textContent = Z.set.daily ? 'К тренировкам' : Z.set.random
+  $('#pz-next').textContent = Z.set.daily ? (Z.solved ? 'К тренировкам' : 'Позже') : Z.set.random
     ? (Z.solved ? 'Дальше' : 'Слишком сложно')
     : Z.solved ? (Z.k < Z.set.puzzles.length - 1 ? 'Дальше' : 'К списку') : 'Пропустить';
 }
@@ -2241,8 +2263,9 @@ $('#pz-hint').onclick = () => {
 $('#pz-retry').onclick = startPuzzle;
 $('#pz-next').onclick = () => {
   if (!Z.solved && !Z.clean) recordReview(Z.p.id, false); // пропуск после ошибки — тоже к повторению
-  if (!Z.solved) pzAttempt(false);
+  // задачу дня «Позже» можно отложить без штрафа: она останется на сегодня
   if (Z.set.daily) { location.hash = '#/arcade'; return; }
+  if (!Z.solved) pzAttempt(false);
   if (Z.set.random) {
     if (!Z.solved) { // «Слишком сложно»: 0 баллов и следующая задача проще
       const d = rateRandom(false);
