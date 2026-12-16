@@ -1271,3 +1271,24 @@ html[data-pieces] .mini-board .piece { -webkit-text-stroke-width: .6px; filter: 
 @keyframes shine { to { translate: 100% 0; } }
 @media (prefers-color-scheme: dark) { .medal-pop::after { background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .12) 50%, transparent 65%); } }
 
+
+/* ================= Объяснение решения ================= */
+.ex-box { margin-top: 14px; }
+.ex-card { padding: 14px 16px; animation: fb-in .24s var(--ease) both; }
+.ex-title { margin: 0 0 6px; font-size: 15px; font-weight: 700; }
+.ex-card p { margin: 0 0 8px; font-size: 14.5px; line-height: 1.5; }
+.ex-lead { color: var(--ink); }
+.ex-line { list-style: none; margin: 4px 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ex-line li { font-size: 13.5px; line-height: 1.35; padding: 4px 9px; border-radius: 10px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--hair); }
+.ex-line li.mine { background: var(--accent-soft); box-shadow: none; }
+.ex-line li b { font-weight: 700; white-space: nowrap; }
+.ex-line li span { color: var(--muted); }
+.ex-mate { border-top: 1px solid var(--hair); padding-top: 10px; margin-top: 4px; }
+.ex-sq { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.ex-sq li { display: flex; gap: 10px; align-items: baseline; font-size: 14px; line-height: 1.4; padding: 5px 9px; border-radius: 10px; cursor: pointer; transition: background .15s; }
+.ex-sq li:hover, .ex-sq li.on { background: rgba(232, 122, 47, .14); }
+.ex-sq li b { flex: 0 0 auto; min-width: 2em; font-weight: 700; }
+.ex-wrong { border-top: 1px solid var(--hair); padding-top: 10px; margin-top: 4px !important; }
+.ex-wrong b { color: var(--bad); }
+svg.arrows .cover { fill: rgba(232, 122, 47, .72); }
+svg.arrows .check { fill: rgba(200, 55, 43, .78); }

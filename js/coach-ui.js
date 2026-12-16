@@ -4,8 +4,9 @@
 import * as C from './chess.js';
 import * as V from './review.js';
 import * as K from './coach.js';
+import * as X from './explain.js';
 
-export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArrows, track, trainer, save, data, gameExists, onChange }) {
+export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArrows, mateMap, track, trainer, save, data, gameExists, onChange }) {
   const $ = (s) => document.querySelector(s);
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -220,7 +221,7 @@ export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArro
     if (run !== T.run || T.id == null) return;
     T.busy = false;
     const a = { s: r.score, m: r.mate, b: r.move, pv: r.pv || [] };
-    if (K.altOk(T.r, a)) return solved(m, false);
+    if (K.altOk(T.r, a)) return solved(m, false, false, a);
     T.clean = false;
     T.errs++;
     S.play('error');
@@ -257,7 +258,7 @@ export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArro
     if (m) { T.clean = false; solved(m, true, true); }
   }
 
-  function solved(m, isBest, shown = false) {
+  function solved(m, isBest, shown = false, alt = null) {
     T.solved = true;
     T.busy = false;
     const after = C.makeMove(T.st, m);
@@ -269,18 +270,22 @@ export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArro
     save();
     if (!shown) track('puzzle');
     T.results.push(T.clean);
-    let line = T.r.pv ? V.sanLine(T.st, T.r.pv.split(' '), 6) : '';
-    if (line && (T.r.why || '').includes(line.split(' ').slice(0, 2).join(' '))) line = ''; // вариант уже назван в объяснении
+    // Объяснение: вариант, который нашёл ученик (или лучший из анализа партии), с пометками и картой мата
+    const u = C.uci(m);
+    const pv = alt ? [u, ...(alt.pv || [])] : u === T.r.b && T.r.pv ? T.r.pv.split(' ') : [u];
+    const ex = X.explainLine(T.st, pv.slice(0, 9), { cp: alt ? -V.povCp(alt) : T.r.s0 });
+    const played = V.fromUci(T.st, T.r.u);
     const head = shown ? `Нужный ход — ${bestSan}.` : isBest ? (T.clean ? `Верно! ${bestSan}.` : `Да, ${bestSan}.`) : `Тоже сильный ход! Движок предпочитал ${bestSan}.`;
     const sched = res.fixed ? 'Ошибка исправлена насовсем — ты нашёл ход во всех повторениях!'
       : res.next ? `Эта позиция вернётся ${res.next === 1 ? 'завтра' : `через ${res.next} ${plural(res.next, 'день', 'дня', 'дней')}`}.` : '';
     feedback(`${head} ${sched}`, shown ? '' : 'ok');
-    $('#cm-more').innerHTML = `<div class="card cm-explain">
-      <p><b>Что было в партии.</b> ${esc(T.r.why || '')}</p>
-      ${line ? `<p><b>Лучший вариант:</b> ${esc(line)}</p>` : ''}
-      ${gameExists(T.r.g) ? `<a class="link-btn cm-game" href="#/review/${T.r.g}">Открыть разбор этой партии</a>` : ''}
-    </div>`;
-    if (best && !isBest) drawArrows(board, [{ from: best.from, to: best.to, cls: 'best' }]);
+    $('#cm-more').innerHTML = X.toHTML(ex, {
+      title: isBest ? 'Почему этот ход лучший' : 'Почему твой ход тоже хорош',
+      wrong: T.r.why ? { title: `Почему не ${played ? V.san(T.st, played) : T.r.u}?`, text: T.r.why } : null,
+      extra: gameExists(T.r.g) ? `<a class="link-btn cm-game" href="#/review/${T.r.g}">Открыть разбор этой партии</a>` : '',
+    }).replace('class="card ex-card"', 'class="card ex-card cm-explain"');
+    if (ex?.mate) mateMap(board, ex.mate, $('#cm-more'));
+    else if (best && !isBest) drawArrows(board, [{ from: best.from, to: best.to, cls: 'best' }]);
     buttons();
     onChange?.();
   }

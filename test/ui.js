@@ -144,6 +144,31 @@ console.log('Задача решается кликами по доске');
   check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
 }
 
+console.log('Объяснение решения в «Работе над ошибками»');
+{
+  const p = await page(devices['iPhone 13'], () => {
+    localStorage.setItem('chess-tutor-profile', '{"level":null}');
+    if (!sessionStorage.x) { sessionStorage.x = 1; localStorage.setItem('chess-tutor-review', JSON.stringify({ '12a8L': { stage: 0, due: 0 } })); }
+  });
+  await p.goto(URL0 + '#/puzzle/review');
+  await p.waitForTimeout(900);
+  const tap = (sq) => p.click(`#puzzle-board [aria-label^="${sq},"]`);
+  await tap('f8'); await tap('e8'); // Крxe8 — не то
+  await p.waitForTimeout(300);
+  check(await p.evaluate(() => document.querySelector('#pz-explain').hidden), 'до решения объяснения нет');
+  await tap('a2'); await tap('a1');
+  await p.waitForTimeout(300);
+  const t = await p.textContent('#pz-explain');
+  check(/Почему это мат/.test(t) && /c2 под ударом слона f5/.test(t.replace(/\s+/g, ' ')), 'после решения: почему мат и кто держит поля');
+  check(await p.locator('#puzzle-board svg.arrows .cover').count() >= 3, 'стрелки на доске показывают, кто держит поля');
+  await p.waitForFunction(() => /Почему не Крxe8\?/.test(document.querySelector('#pz-explain').textContent), null, { timeout: 5000 }).catch(() => {});
+  check(/Почему не Крxe8\?/.test(await p.textContent('#pz-explain')), 'объяснено, чем плох неверный ход');
+  await p.click('#pz-explain .ex-sq li[data-sq="d2"]');
+  check(await p.locator('#puzzle-board svg.arrows polygon').count() === 1, 'нажатие на поле — только его стрелки');
+  check(await p.evaluate(() => JSON.parse(localStorage.getItem('chess-tutor-review'))['12a8L'].w?.u === 'f8e8'), 'неверный ход запомнен для следующего повторения');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+}
+
 console.log('Тренировки: спринт, клетки, задача дня');
 {
   const p = await page(devices['iPhone 13'], KNOWN);

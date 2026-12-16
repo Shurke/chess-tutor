@@ -13,6 +13,7 @@ import * as V from '../js/review.js';
 import * as T from '../js/tablebase.js';
 import * as D from '../js/drills.js';
 import * as K from '../js/coach.js';
+import * as X from '../js/explain.js';
 import { SPRINT_PUZZLES } from '../js/sprint-puzzles.js';
 
 let failures = 0;
@@ -617,6 +618,78 @@ console.log('Персональный тренер');
   check(/вырос на 60: 900 → 960/.test(txt), 'отчёт: рост рейтинга за неделю');
   check(/вторник: 12/.test(txt) && rep.focus?.skill === 'safety', 'отчёт: лучший день и фокус следующей недели');
   check(K.load('{bad').mist && K.load('{"mist":null}').mist, 'испорченные данные не ломают загрузку');
+}
+
+console.log('\nОбъяснение решений');
+{
+  const check = (c, m) => (c ? ok(m) : fail(m));
+  // Позиция со скриншота ученика: Фa2-a1 — мат по первой горизонтали.
+  const st = C.parseFEN('rn2Nk2/ppp2p1p/8/5b2/1bPP4/4BP2/qP2Q1PP/2KR1B1R b - - 0 1');
+  const ex = X.explainLine(st, ['a2a1']);
+  const t = ex.mate.text.join('\n');
+  check(ex.motif === 'mate1' && /Фa1# — сразу мат/.test(ex.lead) && /последней горизонтали/.test(ex.lead), `мат в 1: «${ex.lead}»`);
+  check(/Шах даёт ферзь a1/.test(t) && /b1 — под ударом слона f5 и ферзя a1/.test(t) && /c2 — под ударом слона f5/.test(t) && /d2 — под ударом слона b4/.test(t), 'поля короля: кто держит b1, c2, d2');
+  check(/b2, d1 — заняты своими фигурами/.test(t) && /Взять ферзя нечем/.test(t) && /Закрыться на b1 нечем/.test(t), 'свои фигуры, взять нечем, закрыться нечем');
+  const arrows = X.mateArrows(ex.mate);
+  check(arrows.some((a) => a.from === C.sq('f5') && a.to === C.sq('c2')) && arrows.some((a) => a.check && a.from === C.sq('a1')), 'стрелки карты мата');
+  check(X.mateArrows(ex.mate, C.sq('d2')).every((a) => a.to === C.sq('d2') && a.from === C.sq('b4')), 'стрелки одного поля');
+  const html = X.toHTML(ex, { wrong: { title: 'Почему не Фe2?', text: 'x' } });
+  check(/Почему это мат/.test(html) && /data-sq="c2"/.test(html) && /Почему не Фe2\?/.test(html), 'карточка объяснения');
+
+  // Спёртый мат, двойной шах, защита фигуры, связка блокирующей фигуры
+  const sm = X.explainMate(C.parseFEN('6rk/5Npp/8/8/8/8/8/6K1 b - - 0 1'));
+  check(sm?.name === 'Спёртый мат' && /От шаха конём закрыться нельзя/.test(sm.block), 'спёртый мат');
+  const def = X.explainMate(C.parseFEN('6k1/5pQp/6p1/8/8/8/1B6/6K1 b - - 0 1'));
+  check(/защищает слон b2/.test(def.capture) && /вплотную/.test(def.block), `ферзь вплотную под защитой: «${def.capture}»`);
+  const pinned = X.explainMate(C.parseFEN('R6k/7p/5r1P/8/8/8/1B6/6K1 b - - 0 1'));
+  check(/нельзя: ладья f6 связана/.test(pinned?.block) && /g7 — под ударом пешки h6/.test(pinned.text.join(' ')), `связанная фигура не может закрыться: «${pinned?.block}»`);
+
+  // Мотивы и вариант
+  const fork = X.explainLine(C.parseFEN('r3k3/8/8/8/8/8/8/3NK3 w - - 0 1'), ['d1c3']);
+  check(fork && !fork.mate, 'ход без мата разбирается');
+  const f2 = X.explainLine(C.parseFEN('2r1k3/8/8/1N6/8/8/8/4K3 w - - 0 1'), ['b5d6', 'e8d7', 'd6c8']);
+  check(f2.motif === 'fork' && /вилка/.test(f2.lead) && /выигрываешь ладью/.test(f2.lead) && f2.steps[1].note.includes('король уходит'), `вилка: «${f2.lead}»`);
+  const sac = X.explainLine(C.parseFEN('6k1/5ppp/8/8/8/8/1r3PPP/1R1Q2K1 w - - 0 1'), ['d1d8']);
+  check(sac.mate?.name === 'Мат по последней горизонтали', 'мат по последней горизонтали ферзём');
+
+  // Каждое объяснение мата в базе задач согласовано с доской: каждое свободное поле кем-то держится,
+  // каждая названная фигура действительно бьёт поле, а король действительно не может туда пойти.
+  let n = 0, bad = 0, motifs = 0, total = 0;
+  for (const p of [...PUZZLE_SETS.filter((s) => !s.study).flatMap((s) => s.puzzles), ...EXTRA_PUZZLES]) {
+    let s0 = C.parseFEN(p[1]);
+    const mv = p[2].split(' ');
+    s0 = C.makeMove(s0, C.legalMoves(s0).find((x) => C.uci(x) === mv[0]));
+    const e = X.explainLine(s0, mv.slice(1));
+    total++;
+    if (e.lead) motifs++;
+    if (!e.mate) continue;
+    n++;
+    const end = e.end, side = end.turn, opp = side === 'w' ? 'b' : 'w';
+    const kingMoves = C.legalMoves(end).filter((x) => x.from === e.mate.king);
+    for (const s of e.mate.squares) {
+      if (kingMoves.some((x) => x.to === s.sq)) bad++;
+      if (s.why === 'own') { if (C.colorOf(end.b[s.sq]) !== side) bad++; continue; }
+      if (!s.by.length) bad++;
+      for (const f of s.by) {
+        if (C.colorOf(end.b[f]) !== opp) bad++;
+        const b2 = end.b.slice(); b2[e.mate.king] = null; b2[s.sq] = null;
+        if (!X.attackers(b2, s.sq, opp).includes(f)) bad++;
+      }
+    }
+  }
+  check(n > 250 && bad === 0, `объяснения мата сходятся с доской: ${n} матов, расхождений ${bad}`);
+  check(motifs / total > 0.85, `у задач есть объяснение идеи: ${motifs} из ${total}`);
+
+  // Почему не этот ход
+  const st2 = C.parseFEN('6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1');
+  const wrong = C.legalMoves(st2).find((m) => C.uci(m) === 'd1d7');
+  const a1 = AI.analyse(C.makeMove(st2, wrong), { depth: 4 });
+  const w = X.whyWrong(st2, wrong, a1, ['d1d8']);
+  check(/Лd7 не ставит мат/.test(w), `почему не Лd7: «${w}»`);
+  const st3 = C.parseFEN('6k1/5ppp/8/8/8/8/q4PPP/3R2K1 w - - 0 1');
+  const bl = C.legalMoves(st3).find((m) => C.uci(m) === 'd1d2');
+  const w3 = X.whyWrong(st3, bl, AI.analyse(C.makeMove(st3, bl), { depth: 4 }), ['d1d8']);
+  check(/забирает ладью|мат/.test(w3), `зевок объясняется: «${w3}»`);
 }
 
 console.log(failures ? `\n${failures} ошибок` : '\nВсё в порядке');

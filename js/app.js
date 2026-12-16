@@ -16,6 +16,7 @@ import * as O from './openings.js';
 import { createOpenings } from './openings-ui.js';
 import * as K from './coach.js';
 import { createCoach } from './coach-ui.js';
+import * as X from './explain.js';
 
 const $ = (s) => document.querySelector(s);
 // Чтение сохранённого: повреждённая запись (или запрет хранилища) не должна ронять приложение при запуске.
@@ -2257,6 +2258,8 @@ function startPuzzle() {
   Z.solved = false;
   Z.clean = true;
   Z.hint = 0;
+  Z.base = null; Z.line = []; Z.wrong = null; Z.exRun = (Z.exRun || 0) + 1;
+  pzExplain(null);
   if (Z.set.random && rating.cur === Z.p.id) { const s = rating.stat; Z.clean = !(s.m || s.h1 || s.h2); }
   // Сторона ученика — та, что ходит после первого хода соперника (в этюдах — сразу).
   const me = Z.p.pre ? (Z.st.turn === 'w' ? 'b' : 'w') : Z.st.turn;
@@ -2273,9 +2276,10 @@ function startPuzzle() {
   if (Z.p.pre) {
     Z.busy = true;
     drawPuzzle();
-    Z.timer = setTimeout(() => { pzReply(); Z.busy = false; pzFeedback(`${Z.note || ''}Твой ход.`); Z.note = ''; drawPuzzle(); myTurn(); }, 600);
+    Z.timer = setTimeout(() => { pzReply(); Z.base = Z.st; Z.busy = false; pzFeedback(`${Z.note || ''}Твой ход.`); Z.note = ''; drawPuzzle(); myTurn(); }, 600);
   } else {
     Z.busy = false;
+    Z.base = Z.st;
     drawPuzzle();
     myTurn();
   }
@@ -2322,6 +2326,7 @@ function pzReply() {
   Z.st = C.makeMove(Z.st, m);
   Z.last = m;
   Z.ply++;
+  if (Z.base) Z.line.push(u);
 }
 
 function pzSolved() {
@@ -2333,7 +2338,9 @@ function pzSolved() {
   solvedPz[Z.p.id] = prev === 1 || Z.clean ? 1 : 2;
   savePz();
   persistStorage();
+  const prevWrong = review[Z.p.id]?.w || null;
   recordReview(Z.p.id, Z.clean);
+  if (review[Z.p.id] && (Z.wrong || prevWrong)) { review[Z.p.id].w = Z.wrong || prevWrong; saveReview(); }
   const d = rateRandom(true);
   pzAttempt(true);
   const mate = C.status(Z.st) === 'mate';
@@ -2346,6 +2353,60 @@ function pzSolved() {
   pzMeta();
   pzButtons();
   drawPuzzle();
+  pzExplain(Z.wrong ? { ...Z.wrong, now: true } : Z.set.review ? prevWrong : null);
+}
+
+// ---------------- Объяснение решения ----------------
+// После решения: почему ход лучший (идея, вариант с пометками, карта мата) и чем плох неверный ход ученика.
+function pzExplain(wrong) {
+  const box = $('#pz-explain');
+  drawArrows(pzBoard, []);
+  const src = Z.set.review ? Z.set.src[Z.k] : Z.set;
+  if (!Z.solved || src.study || !Z.base || !Z.line.length) { box.hidden = true; box.innerHTML = ''; return; }
+  const run = Z.exRun;
+  const ex = X.explainLine(Z.base, Z.line);
+  if (!ex) return;
+  let why = null;
+  const paint = () => {
+    if (run !== Z.exRun) return;
+    box.innerHTML = X.toHTML(ex, { wrong: why });
+    box.hidden = false;
+    mateMap(pzBoard, ex.mate, box);
+  };
+  paint();
+  // итог без мата и без выигрыша материала — оценим конечную позицию движком
+  if (!ex.mate && !/Итог/.test(ex.lead)) {
+    E.analyse(ex.end, { time: 200, depth: 14 }).then((r) => {
+      const e2 = X.explainLine(Z.base, Z.line, { endEval: { s: r.score, m: r.mate } });
+      if (e2) { ex.lead = e2.lead; paint(); }
+    });
+  }
+  if (wrong) {
+    const st = C.parseFEN(wrong.f), m = V.fromUci(st, wrong.u);
+    if (!m) return;
+    const title = `Почему не ${V.san(st, m)}?`;
+    const prefix = wrong.now ? '' : 'В прошлый раз ты сыграл так. ';
+    E.analyse(C.makeMove(st, m), { time: 300, depth: 16 }).then((r) => {
+      const text = X.whyWrong(st, m, r, (wrong.b || '').split(' ').filter(Boolean));
+      if (text) { why = { title, text: prefix + text }; paint(); }
+    });
+  }
+}
+
+// Карта мата на доске: стрелки от фигур, которые держат поля вокруг короля. Нажатие на поле в списке — только его стрелки.
+function mateMap(board, mate, box) {
+  if (!mate) return;
+  const show = (only = null) => drawArrows(board, X.mateArrows(mate, only).map((a) => ({ ...a, cls: a.check ? 'check' : 'cover' })));
+  show();
+  for (const li of box.querySelectorAll('.ex-sq li')) {
+    const sq = li.dataset.sq.split(',').map((x) => C.sq(x.trim()));
+    li.tabIndex = 0;
+    li.onclick = () => {
+      const on = li.classList.toggle('on');
+      for (const o of box.querySelectorAll('.ex-sq li')) if (o !== li) o.classList.remove('on');
+      show(on ? sq : null);
+    };
+  }
 }
 
 function onPuzzleMove(m) {
@@ -2356,6 +2417,8 @@ function onPuzzleMove(m) {
   // Мат любым ходом тоже засчитываем (как на Lichess).
   if (u !== expected && C.status(after) !== 'mate') {
     Z.clean = false;
+    // первый неверный ход запоминаем: после решения объясним, чем он плох
+    if (!Z.wrong && Z.base) Z.wrong = { f: C.toFEN(Z.st), u, b: Z.p.moves.slice(Z.ply).join(' ') };
     if (Z.set.random && rating.cur === Z.p.id) { rating.stat.m++; saveRating(); }
     pzFeedback('Не тот ход. Подумай ещё!', 'bad');
     S.play('error');
@@ -2371,6 +2434,7 @@ function onPuzzleMove(m) {
   Z.last = m;
   Z.ply++;
   Z.hint = 0;
+  if (Z.base) Z.line.push(u);
   if (Z.ply >= Z.p.moves.length || C.status(after) === 'mate') return pzSolved();
   Z.busy = true;
   pzFeedback('Верно! Ответ соперника…', 'ok');
@@ -2603,7 +2667,7 @@ function renderCoachCard() {
 }
 
 const COACH = createCoach({
-  Board, icon, plural, S, chime, haptic, E, drawArrows,
+  Board, icon, plural, S, chime, haptic, E, drawArrows, mateMap,
   track: (k) => track(k),
   trainer: () => trainer, save: saveTrainer, data: coachData,
   gameExists: (id) => archive.some((e) => e.id === id),
