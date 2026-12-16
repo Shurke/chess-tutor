@@ -731,7 +731,13 @@ kbd { font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif
 .goal-ring .tick { transform: rotate(90deg); transform-origin: 18px 18px; fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 
 .today { background: var(--card); border-radius: 20px; box-shadow: var(--hi), var(--e1); margin: 0 0 12px; overflow: hidden; }
-.today-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.today-head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.today-top { display: flex; align-items: stretch; }
+.today-tog { flex: none; width: 44px; display: grid; place-items: center; margin-left: -8px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.today-tog .ico { font-size: 18px; transform: rotate(-90deg); transition: transform .2s; }
+.today.is-folded .today-tog .ico { transform: rotate(90deg); }
+.today-tog:active { background: rgba(var(--sh), .05); }
+.today .plan[hidden] { display: none; }
 .today-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .today-txt b { font-size: 16px; letter-spacing: -.01em; }
 .today-txt small { font-size: 13px; color: var(--muted); }
@@ -752,11 +758,12 @@ kbd { font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif
 .plan-item em { font-style: normal; font-size: 13px; color: var(--muted); font-weight: 600; }
 .stats { color: inherit; }
 @media (hover: hover) and (pointer: fine) {
-  .plan-item:hover, .today-head:hover { background: rgba(var(--sh), .035); }
+  .plan-item:hover, .today-head:hover, .today-tog:hover { background: rgba(var(--sh), .035); }
   .stats:hover .stat { box-shadow: var(--e2); }
 }
 @media (min-width: 960px) {
   #home .today { grid-column: 1 / -1; margin: 0; display: grid; grid-template-columns: minmax(300px, 1fr) 1.4fr; }
+  #home .today.is-folded { grid-template-columns: 1fr; }
   #home .today .plan { border-top: 0; border-left: 1px solid var(--hair); padding: 6px; }
   #home .today-head { padding: 16px 18px; }
   .side-link em.streak-em { display: inline-flex; align-items: center; gap: 2px; color: #b5561b; }

@@ -2866,18 +2866,36 @@ function renderToday() {
   const sub = met ? `Выполнена · ${nPts(d.pts)}`
     : s.atRisk ? `Ещё ${nPts(act.goal - d.pts)} — и серия продолжится`
       : `${d.pts} из ${act.goal} · ещё ${nPts(act.goal - d.pts)}`;
-  $('#today').innerHTML = `
+  // Выполненная цель сворачивается до строки заголовка; выбор «развернуть» помним до конца дня
+  const open = !met || todayOpen();
+  const el = $('#today');
+  el.classList.toggle('is-folded', !open);
+  el.innerHTML = `
+    <div class="today-top">
     <a class="today-head" href="#/progress">
       ${goalRing(d.pts, act.goal)}
       <span class="today-txt"><b>Цель дня</b><small>${sub}</small></span>
       <span class="streak-pill ${s.n ? (s.today ? 'on' : 'risk') : ''}" title="Серия дней с выполненной целью">${icon('flame')}<b class="tnum">${s.n}</b></span>
-    </a>
-    <div class="plan">${planItems().map((x) => `
+    </a>${met ? `
+    <button type="button" class="today-tog" id="today-tog" aria-expanded="${open}" aria-controls="today-plan" aria-label="${open ? 'Свернуть план дня' : 'Показать план дня'}">${icon('chev')}</button>` : ''}
+    </div>
+    <div class="plan" id="today-plan"${open ? '' : ' hidden'}>${planItems().map((x) => `
       <a class="plan-item ${x.done ? 'is-done' : ''}" href="${x.h}">
         <span class="tick">${icon('check')}</span><span class="plan-t">${x.t}</span><em class="tnum">${x.v}</em>
       </a>`).join('')}
     </div>`;
 }
+
+const TODAY_UI = 'chess-tutor-today-ui';
+function todayOpen() {
+  try { const v = JSON.parse(localStorage.getItem(TODAY_UI)); return !!v && v.day === P.dayKey() && v.open === true; } catch { return false; }
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#today-tog')) return;
+  localStorage.setItem(TODAY_UI, JSON.stringify({ day: P.dayKey(), open: !todayOpen() }));
+  renderToday();
+  $('#today-tog')?.focus();
+});
 
 // ---------- Экран «Прогресс» ----------
 const card = (cls, title, body, extra = '') => `<section class="pcard ${cls}">${title ? `<header class="pcard-h"><h3>${title}</h3>${extra}</header>` : ''}${body}</section>`;

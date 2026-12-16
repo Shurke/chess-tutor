@@ -543,6 +543,27 @@ console.log('Разбор партии');
   check(!p.errors.length, `без ошибок в консоли${p.errors.length ? ': ' + p.errors.join('; ') : ''}`);
 }
 
+console.log('Цель дня свёрнута, когда выполнена');
+{
+  const p = await page(devices['iPhone 13'], () => {
+    localStorage.setItem('chess-tutor-profile', '{"level":null}');
+    const d = new Date(), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (!localStorage.getItem('chess-tutor-activity')) localStorage.setItem('chess-tutor-activity', JSON.stringify({ goal: 5, days: { [k]: { pts: 7, l: 0, p: 7, g: 0, w: 0, goal: 5 } } }));
+  });
+  await p.goto(URL0);
+  await p.waitForTimeout(300);
+  check((await p.textContent('#today')).includes('Выполнена'), 'цель выполнена');
+  check(!(await visible(p, '#today-plan')), 'выполненная цель свёрнута до заголовка');
+  await p.click('#today-tog');
+  check(await visible(p, '#today-plan'), 'по нажатию план раскрывается');
+  await p.reload(); await p.waitForTimeout(300);
+  check(await visible(p, '#today-plan'), 'выбор «развернуть» помнится в течение дня');
+  await p.click('#today-tog');
+  check(!(await visible(p, '#today-plan')), 'и сворачивается обратно');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+  await p.context().close();
+}
+
 console.log('Офлайн');
 {
   const ctx = await browser.newContext();
