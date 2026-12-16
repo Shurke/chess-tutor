@@ -331,6 +331,49 @@ console.log('Тренер');
   check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
 }
 
+console.log('Оформление и эффекты');
+{
+  const p = await page(devices['iPhone 13'], KNOWN);
+  await p.goto(URL0);
+  await p.click('#home-look');
+  await p.waitForTimeout(200);
+  check(await visible(p, '#look-board'), 'лист «Оформление» открывается с главной');
+  await p.click('[data-act="board"][data-v="wood"]');
+  await p.click('[data-act="pieces"][data-v="ivory"]');
+  const d = await p.evaluate(() => ({ ...document.documentElement.dataset }));
+  check(d.board === 'wood' && d.pieces === 'ivory', 'доска и фигуры меняются сразу');
+  await p.reload();
+  await p.waitForTimeout(200);
+  check(await p.evaluate(() => document.documentElement.dataset.board) === 'wood', 'выбор сохраняется после перезапуска');
+  // решаем задачу: ход доезжает, есть искры
+  await go(p, '#/puzzle/fork/0');
+  await p.waitForTimeout(900);
+  await p.click('#puzzle-board [aria-label^="c6,"]');
+  await p.click('#puzzle-board [aria-label^="e7,"]');
+  await p.waitForTimeout(60);
+  check(await p.evaluate(() => getComputedStyle(document.querySelector('#puzzle-board [aria-label^="e7,"] .piece')).translate !== 'none'), 'фигура плавно доезжает');
+  await p.waitForTimeout(1400);
+  await p.click('#puzzle-board [aria-label^="e7,"]');
+  await p.click('#puzzle-board [aria-label^="d5,"]');
+  await p.waitForTimeout(200);
+  check(await p.evaluate(() => getComputedStyle(document.querySelector('.fx-layer')).display) === 'block', 'решённая задача — искры');
+  await p.waitForTimeout(1800);
+  check(await visible(p, '.medal-pop'), 'первое достижение — медаль');
+  check(p.errors.length === 0, `без ошибок в консоли ${p.errors.join(' | ')}`);
+}
+{
+  const p = await page({ ...devices['iPhone 13'], reducedMotion: 'reduce' }, KNOWN);
+  await p.goto(URL0 + '#/puzzle/fork/0');
+  await p.waitForTimeout(900);
+  await p.click('#puzzle-board [aria-label^="c6,"]');
+  await p.click('#puzzle-board [aria-label^="e7,"]');
+  await p.waitForTimeout(1400);
+  await p.click('#puzzle-board [aria-label^="e7,"]');
+  await p.click('#puzzle-board [aria-label^="d5,"]');
+  await p.waitForTimeout(200);
+  check(await p.evaluate(() => !document.querySelector('.fx-layer')), '«Уменьшить движение» — без конфетти');
+}
+
 console.log('Вёрстка: нет горизонтальной прокрутки');
 for (const [name, opts] of [['iPhone SE', devices['iPhone SE']], ['iPhone 13', devices['iPhone 13']], ['iPhone 13 боком', devices['iPhone 13 landscape']], ['десктоп', { viewport: { width: 1280, height: 800 } }]]) {
   const p = await page(opts, KNOWN);
