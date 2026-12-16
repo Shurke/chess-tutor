@@ -144,6 +144,84 @@ console.log('Задача решается кликами по доске');
   check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
 }
 
+console.log('Тренировки: спринт, клетки, задача дня');
+{
+  const p = await page(devices['iPhone 13'], KNOWN);
+  await p.goto(URL0 + '#/drill/sprint3');
+  await p.waitForSelector('#drill-actions [data-act="start"]:not([disabled])');
+  await p.click('#drill-actions [data-act="start"]');
+  const all = await p.evaluate(async () => {
+    const out = {};
+    for (const [id, , mv] of (await import('./js/sprint-puzzles.js')).SPRINT_PUZZLES) out[id] = mv;
+    const { PUZZLE_SETS, EXTRA_PUZZLES } = await import('./js/puzzles.js');
+    for (const q of [...PUZZLE_SETS.filter((s) => !s.study).flatMap((s) => s.puzzles), ...EXTRA_PUZZLES]) out[q[0]] = q[2];
+    return out;
+  });
+  const tap = (sq) => p.click(`#drill-board [aria-label^="${sq},"]`);
+  // решаем две задачи верно
+  for (let n = 0; n < 2; n++) {
+    const id = await p.getAttribute('#drill-board', 'data-pz');
+    const mv = all[id].split(' ');
+    await p.waitForTimeout(450);
+    for (let i = 1; i < mv.length; i += 2) {
+      await tap(mv[i].slice(0, 2)); await tap(mv[i].slice(2, 4));
+      if (mv[i].length > 4) await p.click('#modal-options button');
+      await p.waitForTimeout(450);
+    }
+    await p.waitForFunction((old) => document.querySelector('#drill-board').dataset.pz !== old, id);
+  }
+  check(await p.textContent('.hud-score b') === '2', 'спринт: верные решения дают очки');
+  // три ошибки — конец забега
+  for (let n = 0; n < 3; n++) {
+    await p.waitForTimeout(450);
+    const id = await p.getAttribute('#drill-board', 'data-pz');
+    const good = all[id].split(' ')[1];
+    // любой легальный ход, кроме верного и матующего: ищем по доске фигуру, у которой есть другой ход
+    const wrong = await p.evaluate(async ([fenId, good]) => {
+      const C = await import('./js/chess.js');
+      const sp = (await import('./js/sprint-puzzles.js')).SPRINT_PUZZLES.find((x) => x[0] === fenId);
+      const { PUZZLE_SETS, EXTRA_PUZZLES } = await import('./js/puzzles.js');
+      const q = sp || [...PUZZLE_SETS.filter((s) => !s.study).flatMap((s) => s.puzzles), ...EXTRA_PUZZLES].find((x) => x[0] === fenId);
+      let st = C.parseFEN(q[1]);
+      st = C.makeMove(st, C.legalMoves(st).find((m) => C.uci(m) === q[2].split(' ')[0]));
+      const m = C.legalMoves(st).find((m) => C.uci(m) !== good && !m.promo && C.status(C.makeMove(st, m)) !== 'mate');
+      return C.uci(m);
+    }, [id, good]);
+    await tap(wrong.slice(0, 2)); await tap(wrong.slice(2, 4));
+    await p.waitForTimeout(1300);
+  }
+  check(/2/.test(await p.textContent('#drill-text')) && await visible(p, '#drill-misses .miss-chip'), 'три ошибки завершают спринт, ошибки можно разобрать');
+  const best = await p.evaluate(() => JSON.parse(localStorage.getItem('chess-tutor-arcade')).best.sprint3.s);
+  check(best === 2, `рекорд записан (${best})`);
+  const pts = await p.evaluate(() => Object.values(JSON.parse(localStorage.getItem('chess-tutor-activity')).days)[0].pts);
+  check(pts >= 1, `очки забега идут в цель дня (${pts})`);
+
+  await go(p, '#/drill/squares');
+  await p.click('#drill-actions [data-act="start"]');
+  for (let i = 0; i < 4; i++) await tap(await p.textContent('#drill-text .drill-big'));
+  check(await p.textContent('.hud-score b') === '4', '«Найди клетку»: попадания считаются');
+  check(!(await p.$('#drill-board .coord')), '«Найди клетку»: на доске нет подписей');
+
+  await go(p, '#/drill/checks');
+  await p.waitForSelector('#drill-actions [data-act="start"]:not([disabled])');
+  await p.click('#drill-actions [data-act="start"]');
+  check(/Найди (все|единственн)/.test(await p.textContent('#drill-text')), '«Шахи и взятия»: задание показано');
+
+  await go(p, '#/puzzle/daily');
+  await p.waitForTimeout(800);
+  const did = await p.evaluate(() => JSON.parse(localStorage.getItem('chess-tutor-arcade')).daily.id);
+  const dm = all[did].split(' ');
+  for (let i = 1; i < dm.length; i += 2) {
+    await p.click(`#puzzle-board [aria-label^="${dm[i].slice(0, 2)},"]`); await p.click(`#puzzle-board [aria-label^="${dm[i].slice(2, 4)},"]`);
+    if (dm[i].length > 4) await p.click('#modal-options button');
+    await p.waitForTimeout(800);
+  }
+  check(/Задача дня/.test(await p.textContent('#puzzle-feedback')), `задача дня засчитана («${await p.textContent('#puzzle-feedback')}»)`);
+  await go(p, '#/arcade');
+  check(/Решена сегодня/.test(await p.textContent('#arcade-body')), 'на экране тренировок задача дня отмечена');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+}
+
 console.log('Урок: «Заново» отменяет ответ соперника из прошлой попытки');
 {
   const p = await page(devices['iPhone 13'], KNOWN);
@@ -181,7 +259,7 @@ for (const [name, opts] of [['iPhone SE', devices['iPhone SE']], ['iPhone 13', d
   const p = await page(opts, KNOWN);
   await p.goto(URL0);
   const bad = [];
-  for (const h of ['#/welcome', '#/', '#/lessons', '#/lesson/board', '#/puzzles', '#/puzzle/random', '#/puzzle/fork', '#/play/new']) {
+  for (const h of ['#/welcome', '#/', '#/lessons', '#/lesson/board', '#/puzzles', '#/puzzle/random', '#/puzzle/fork', '#/play/new', '#/arcade', '#/drill/sprint3', '#/drill/squares']) {
     await go(p, h);
     if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) bad.push(h);
   }

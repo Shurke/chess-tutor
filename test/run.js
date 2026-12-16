@@ -10,6 +10,8 @@ import * as P from '../js/progress.js';
 import * as AI from '../js/ai.js';
 import * as V from '../js/review.js';
 import * as T from '../js/tablebase.js';
+import * as D from '../js/drills.js';
+import { SPRINT_PUZZLES } from '../js/sprint-puzzles.js';
 
 let failures = 0;
 const fail = (msg) => { failures++; console.log(`  ✗ ${msg}`); };
@@ -425,6 +427,58 @@ console.log('\nразбор партии');
   let err = '';
   try { V.parsePGN('1. e4 e5 2. Ke3'); } catch (e) { err = e.message; }
   /2\. Ke3/.test(err) ? ok(`ошибка указывает ход: «${err}»`) : fail(`ошибка разбора: «${err}»`);
+}
+
+// ---------------- тренировки ----------------
+console.log('\nтренировки');
+{
+  const chk = (c, m) => (c ? ok(m) : fail(m));
+  // добавочные задачи спринта: ходы легальны, id не повторяются, рейтинги по возрастанию
+  let bad = 0, prev = 0;
+  for (const [id, fen, moves, r] of SPRINT_PUZZLES) {
+    let st = C.parseFEN(fen), okk = true;
+    for (const u of moves.split(' ')) { const m = C.legalMoves(st).find((x) => C.uci(x) === u); if (!m) { okk = false; break; } st = C.makeMove(st, m); }
+    if (!okk || pids.has(id) || r < prev) { bad++; if (bad < 5) fail(`sprint/${id}: ${!okk ? 'нелегальный ход' : pids.has(id) ? 'повторяющийся id' : 'порядок рейтинга'}`); }
+    pids.add(id); prev = r;
+  }
+  if (!bad) ok(`спринт: ${SPRINT_PUZZLES.length} задач проверено`);
+
+  chk(D.knightDistance(C.sq('a1'), C.sq('b3')) === 1 && D.knightDistance(C.sq('a1'), C.sq('h8')) === 6 && D.knightDistance(C.sq('a1'), C.sq('b2')) === 4, 'кратчайший путь коня');
+  const rnd = D.rng(7);
+  let tasksOk = true;
+  for (let i = 0; i < 50; i++) { const t = D.knightTask(rnd, i); if (t.d < 2 || t.d > 4 || D.knightDistance(t.from, t.to) !== t.d) tasksOk = false; }
+  chk(tasksOk, 'задания «Ход конём»: путь 2…4 хода');
+
+  const st = C.parseFEN('4k3/8/8/8/8/8/3n4/R3K2R w KQ - 0 1');
+  const caps = D.targetMoves(st, 'captures'), checks = D.targetMoves(st, 'checks');
+  chk(caps.size === 1 && caps.has('e1d2'), `взятия найдены (${[...caps]})`);
+  chk(checks.size === 2 && checks.has('a1a8') && checks.has('h1h8'), `шахи найдены (${[...checks]})`);
+  chk(D.targetMoves(C.parseFEN('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1'), 'captures').has('e5d6'), 'взятие на проходе — тоже взятие');
+
+  const pool = Array.from({ length: 200 }, (_, i) => ({ id: `p${i}`, rating: 400 + i * 8 }));
+  const used = new Set();
+  const a1 = D.pickNear(pool, 1000, used, D.rng(1));
+  chk(Math.abs(a1.rating - 1000) <= 48, `спринт берёт задачу рядом с целью (${a1.rating})`);
+  for (let i = 0; i < 30; i++) used.add(D.pickNear(pool, 1000, used, D.rng(i)).id);
+  chk(!used.has(D.pickNear(pool, 1000, new Set(used), D.rng(99)).id) || used.size >= 12, 'спринт не повторяет задачи');
+  chk(D.sprintStart(1200) === 900 && D.sprintStart(500) === 400, 'лесенка спринта начинается ниже рейтинга');
+
+  const a = D.fresh();
+  const id1 = D.dailyPick(a, pool, 900, '2026-12-16');
+  chk(D.dailyPick(a, pool, 1500, '2026-12-16') === id1, 'задача дня не меняется в течение дня');
+  const b = D.fresh();
+  chk(D.dailyPick(b, pool, 900, '2026-12-16') === id1, 'задача дня зависит только от даты и уровня');
+  D.dailySolved(a, true, '2026-12-14'); D.dailySolved(a, false, '2026-12-15');
+  chk(D.dailyStreak(a, '2026-12-16') === 2, 'серия задач дня не рвётся до конца сегодняшнего дня');
+  D.dailySolved(a, true, '2026-12-16');
+  chk(D.dailyStreak(a, '2026-12-16') === 3 && D.dailyStreak(a, '2026-12-18') === 0, 'серия задач дня');
+
+  const r1 = D.recordRun(a, 'sprint3', 12), r2 = D.recordRun(a, 'sprint3', 9), r3 = D.recordRun(a, 'sprint3', 15);
+  chk(r1.isNew && !r2.isNew && r3.isNew && r3.prev === 12 && D.bestOf(a, 'sprint3') === 15, 'рекорды забегов');
+  chk(D.runPoints('sprint3', 0) === 0 && D.runPoints('sprint3', 2) === 1 && D.runPoints('sprint3', 40) === 5 && D.runPoints('knight', 3) === 2, 'очки цели дня за забег');
+  const act = P.fresh();
+  P.record(act, 'drill', { pts: 4 }, new Date('2026-12-16T12:00').getTime());
+  chk(act.days['2026-12-16'].pts === 4 && act.days['2026-12-16'].d === 1, 'забег засчитывается в цель дня');
 }
 
 console.log(failures ? `\n${failures} ошибок` : '\nВсё в порядке');

@@ -2,7 +2,7 @@
 // Только данные и чистые функции (без DOM) — их проверяет test/run.js. Всё хранится локально в браузере.
 
 export const KEY = 'chess-tutor-activity';
-export const POINTS = { puzzle: 1, lesson: 3, game: 3 };
+export const POINTS = { puzzle: 1, lesson: 3, game: 3, drill: 2 };
 export const GOALS = [
   { pts: 5, name: 'Спокойно', text: '≈ 10 минут' },
   { pts: 10, name: 'Регулярно', text: '≈ 20 минут' },
@@ -32,10 +32,11 @@ export const dayOf = (a, key) => a.days[key] ?? { pts: 0, l: 0, p: 0, g: 0, w: 0
 export const today = (a, t = Date.now()) => (a.days[dayKey(t)] ??= { pts: 0, l: 0, p: 0, g: 0, w: 0, goal: a.goal });
 export function setGoal(a, pts) { a.goal = pts; today(a).goal = pts; }
 
-/** Записать занятие: kind — puzzle | lesson | game; extra — { win }. */
+/** Записать занятие: kind — puzzle | lesson | game | drill; extra — { win } или { pts } (очки забега). */
 export function record(a, kind, extra = {}, t = Date.now()) {
   const d = today(a, t);
-  d.pts += POINTS[kind];
+  d.pts += extra.pts ?? POINTS[kind];
+  if (kind === 'drill') d.d = (d.d || 0) + 1;
   if (kind === 'puzzle') d.p++;
   if (kind === 'lesson') d.l++;
   if (kind === 'game') { d.g++; if (extra.win) d.w++; }
@@ -101,7 +102,7 @@ export function pushRating(a, r, t = Date.now()) {
 
 // ---------------- Достижения ----------------
 // Только настоящие вехи обучения. ctx собирает app.js: { lessons, lessonsTotal, sections, solved, studies,
-// rating, rated, streak, bestRun, wins, strongWins, learned }.
+// rating, rated, streak, bestRun, wins, strongWins, learned, sprintBest, dailyStreak, squaresBest }.
 export const ACHIEVEMENTS = [
   { id: 'lesson1', icon: 'book', title: 'Первый урок', text: 'Пройди любой урок', of: (c) => [c.lessons, 1] },
   { id: 'section1', icon: 'columns', title: 'Целый раздел', text: 'Пройди все уроки одного раздела', of: (c) => [c.sections, 1] },
@@ -118,6 +119,10 @@ export const ACHIEVEMENTS = [
   { id: 'streak30', icon: 'flame', title: 'Месяц', text: 'Выполни цель дня 30 дней подряд', of: (c) => [c.streak, 30] },
   { id: 'win1', icon: 'trophy', title: 'Первая победа', text: 'Выиграй партию у компьютера', of: (c) => [c.wins, 1] },
   { id: 'winStrong', icon: 'trophy', title: 'Сильнее машины', text: 'Обыграй соперника «Сильный»', of: (c) => [c.strongWins, 1] },
+  { id: 'sprint15', icon: 'bolt', title: 'Спринтер', text: 'Реши 15 задач в одном спринте', of: (c) => [c.sprintBest ?? 0, 15] },
+  { id: 'sprint30', icon: 'bolt', title: 'Молния', text: 'Реши 30 задач в одном спринте', of: (c) => [c.sprintBest ?? 0, 30] },
+  { id: 'daily7', icon: 'flame', title: 'Задача дня', text: 'Решай задачу дня 7 дней подряд', of: (c) => [c.dailyStreak ?? 0, 7] },
+  { id: 'vision', icon: 'eye', title: 'Зоркий глаз', text: 'Найди 20 клеток за 30 секунд', of: (c) => [c.squaresBest ?? 0, 20] },
   { id: 'learned', icon: 'repeat', title: 'Ошибка исправлена', text: 'Доведи задачу из «Работы над ошибками» до конца', of: (c) => [c.learned, 1] },
 ];
 

@@ -9,6 +9,7 @@ import * as E from './engine.js';
 import * as P from './progress.js';
 import { LEVELS } from './ai.js';
 import * as V from './review.js';
+import { createArcade } from './arcade.js';
 
 const $ = (s) => document.querySelector(s);
 // Чтение сохранённого: повреждённая запись (или запрет хранилища) не должна ронять приложение при запуске.
@@ -448,6 +449,8 @@ function renderHome() {
   renderStats(done, total);
   renderToday();
   renderInstall();
+  const ar = AR.stats();
+  $('#arcade-sub').textContent = (AR.dailyDone() ? 'Задача дня решена' : 'Задача дня ждёт') + (ar.sprintBest ? ` · рекорд спринта ${ar.sprintBest}` : ' · спринт на время, зрение доски');
   $('#play-head').textContent = live ? 'Продолжить партию' : 'Сыграть с компьютером';
   $('#play-sub').textContent = live
     ? `${LEVELS[G.level].name} соперник · ход ${Math.floor(G.moves.length / 2) + 1}`
@@ -1255,7 +1258,7 @@ document.addEventListener('keydown', (e) => {
 // Коды клавиш (KeyH), а не символы: работают и в русской раскладке.
 const screenId = () => document.querySelector('.screen:not([hidden])')?.id;
 const clickIf = (sel) => { const b = $(sel); if (!b || b.hidden || b.disabled) return false; b.click(); return true; };
-const PARENT = { progress: '#/', lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', lesson: '#/lessons', puzzle: '#/puzzles', games: '#/', review: '#/games' };
+const PARENT = { progress: '#/', lessons: '#/', puzzles: '#/', setup: '#/', play: '#/', arcade: '#/', lesson: '#/lessons', puzzle: '#/puzzles', games: '#/', review: '#/games', drill: '#/arcade' };
 const SHORTCUTS = {
   all: {
     '?': () => showKeys(),
@@ -1275,7 +1278,9 @@ const SHORTCUTS = {
     KeyN: () => clickIf('#rv-mistake'), KeyB: () => clickIf('#rv-card [data-act="best"]'), KeyR: () => clickIf('#rv-card [data-act="retry"], #rv-card [data-act="from"]'),
     KeyE: () => clickIf('#rv-export') },
   games: { KeyI: () => clickIf('#games-import') },
-  home: { KeyS: () => { location.hash = '#/progress'; }, KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; } },
+  home: { KeyS: () => { location.hash = '#/progress'; }, KeyL: () => { location.hash = '#/lessons'; }, KeyP: () => { location.hash = '#/puzzle/random'; }, KeyG: () => { location.hash = '#/play'; }, KeyT: () => { location.hash = '#/arcade'; } },
+  drill: { Enter: () => AR.enter() },
+  arcade: { KeyD: () => { location.hash = '#/puzzle/daily'; }, Digit1: () => { location.hash = '#/drill/sprint3'; }, Digit2: () => { location.hash = '#/drill/sprint5'; } },
   welcome: { Digit1: () => pickPlacement(0), Digit2: () => pickPlacement(1), Digit3: () => pickPlacement(2), Digit4: () => pickPlacement(3), Enter: () => clickIf('#welcome-go') },
 };
 function pickLevel(k) { settings.level = k; saveSettings(); renderSetup(); }
@@ -1283,7 +1288,8 @@ function pickColor(c) { settings.color = c; saveSettings(); renderSetup(); }
 
 const KEYS = [
   ['Везде', [['⌘K / Ctrl K', 'Поиск и быстрый переход'], ['/', 'Поиск'], ['Esc', 'Назад или закрыть окно'], ['?', 'Эта справка'], ['M', 'Звуки вкл/выкл']]],
-  ['Главная', [['S', 'Прогресс'], ['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия']]],
+  ['Главная', [['S', 'Прогресс'], ['L', 'Уроки'], ['P', 'Задача своего уровня'], ['G', 'Партия'], ['T', 'Тренировки']]],
+  ['Тренировки', [['D', 'Задача дня'], ['1 / 2', 'Спринт 3 / 5 минут'], ['Enter', 'Начать забег, ещё раз']]],
   ['Урок и задача', [['H', 'Подсказка'], ['R', 'Заново'], ['Enter', 'Дальше'], ['N', 'Следующая задача / пропустить']]],
   ['Партия', [['U / Backspace / ⌘Z', 'Ход назад'], ['H', 'Подсказка'], ['← →', 'Просмотр ходов'], [',', 'Настройки'], ['N', 'Новая партия']]],
   ['Доска', [['Tab', 'Перейти к доске'], ['↑ ↓ ← →', 'Выбрать клетку'], ['Enter / Пробел', 'Взять фигуру и поставить её'], ['Esc', 'Отменить выбор фигуры']]],
@@ -2050,6 +2056,11 @@ function openPuzzle(setId, k) {
     const { set, k: i } = PZ_INDEX.get(rating.cur);
     Z.set = { id: 'random', random: true, title: 'Случайные задачи', puzzles: [set.puzzles[i]] };
     k = 0;
+  } else if (setId === 'daily') {
+    const id = AR.dailyId(RANDOM_POOL.filter((p) => !solvedPz[p.id] || p.id === dailyToday()), rating.r);
+    const { set, k: i } = PZ_INDEX.get(id);
+    Z.set = { id: 'daily', daily: true, title: 'Задача дня', text: 'Найди лучший ход.', puzzles: [set.puzzles[i]] };
+    k = 0;
   } else if (setId === 'review') {
     if (!reviewSnap || k === undefined || Number.isNaN(k)) { reviewSnap = makeReviewSet(); k = 0; }
     if (!reviewSnap.puzzles.length) { location.hash = '#/puzzles'; return; }
@@ -2079,7 +2090,7 @@ function startPuzzle() {
   // Сторона ученика — та, что ходит после первого хода соперника (в этюдах — сразу).
   const me = Z.p.pre ? (Z.st.turn === 'w' ? 'b' : 'w') : Z.st.turn;
   pzBoard.flip = me === 'b';
-  $('#puzzle-step').textContent = Z.set.random ? `★ ${ratingText()}` : `${Z.k + 1}/${Z.set.puzzles.length}`;
+  $('#puzzle-step').textContent = Z.set.random ? `★ ${ratingText()}` : Z.set.daily ? new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : `${Z.k + 1}/${Z.set.puzzles.length}`;
   const who = me === 'w' ? 'Ход белых' : 'Ход чёрных';
   const src = Z.set.review ? Z.set.src[Z.k] : Z.set;
   $('#puzzle-text').innerHTML = src.study
@@ -2104,7 +2115,7 @@ function pzMeta() {
   const was = solvedPz[Z.p.id];
   const lichess = `<a href="https://lichess.org/training/${Z.p.id}" target="_blank" rel="noopener">Lichess</a>`;
   // Одна короткая строка: тема (в случайном режиме — только после решения, чтобы не подсказывать), рейтинг, источник.
-  const parts = Z.set.random
+  const parts = Z.set.random || Z.set.daily
     ? [Z.solved && themeOf(Z.p.id).title, `сложность ${Z.p.rating}`, lichess]
     : Z.p.pre
       ? [Z.set.review && src.title, `рейтинг ${Z.p.rating}`, was && 'решена ✓', lichess]
@@ -2117,7 +2128,7 @@ function myTurn() { Z.turnAt = Date.now(); }
 
 function pzButtons() {
   $('#pz-hint').hidden = Z.solved;
-  $('#pz-next').textContent = Z.set.random
+  $('#pz-next').textContent = Z.set.daily ? 'К тренировкам' : Z.set.random
     ? (Z.solved ? 'Дальше' : 'Слишком сложно')
     : Z.solved ? (Z.k < Z.set.puzzles.length - 1 ? 'Дальше' : 'К списку') : 'Пропустить';
 }
@@ -2155,7 +2166,9 @@ function pzSolved() {
   const d = rateRandom(true);
   pzAttempt(true);
   const mate = C.status(Z.st) === 'mate';
-  pzFeedback((mate ? 'Мат!' : 'Решено!') + (d === null ? '' : ` Рейтинг ${signed(d)}`), 'ok');
+  const daily = Z.set.daily ? AR.dailySolved(Z.clean) : '';
+  pzFeedback((mate ? 'Мат!' : 'Решено!') + (d === null ? '' : ` Рейтинг ${signed(d)}`) + (daily ? ` ${daily}` : ''), 'ok');
+  if (daily) checkAch();
   if (Z.set.random) $('#puzzle-step').textContent = `★ ${ratingText()}`;
   pzMeta();
   pzButtons();
@@ -2217,6 +2230,7 @@ $('#pz-retry').onclick = startPuzzle;
 $('#pz-next').onclick = () => {
   if (!Z.solved && !Z.clean) recordReview(Z.p.id, false); // пропуск после ошибки — тоже к повторению
   if (!Z.solved) pzAttempt(false);
+  if (Z.set.daily) { location.hash = '#/arcade'; return; }
   if (Z.set.random) {
     if (!Z.solved) { // «Слишком сложно»: 0 баллов и следующая задача проще
       const d = rateRandom(false);
@@ -2230,6 +2244,17 @@ $('#pz-next').onclick = () => {
   if (Z.k < n - 1) location.hash = `#/puzzle/${Z.set.id}/${Z.k + 2}`;
   else location.hash = '#/puzzles';
 };
+
+// ---------------- Тренировки: спринт, задача дня, зрение доски (js/arcade.js) ----------------
+const AR = createArcade({
+  $, Board, icon, S, plural, haptic, dayKey: () => P.dayKey(),
+  track: (kind, extra) => track(kind, extra),
+  rating: () => rating.r,
+  basePool: () => RANDOM_POOL.map(({ id }) => { const { set, k } = PZ_INDEX.get(id); return puzzleAt(set, k); }),
+  recordMiss: (id) => { if (PZ_INDEX.has(id)) recordReview(id, false); },
+  onFinish: () => renderSide(),
+});
+const dailyToday = () => { const a = load('chess-tutor-arcade', {}); return a.daily?.key === P.dayKey() ? a.daily.id : null; };
 
 // ---------------- Прогресс и мотивация ----------------
 // Очки за занятия → цель дня → серия дней. План на сегодня на главной, подробности — на экране «Прогресс».
@@ -2269,6 +2294,7 @@ function achCtx() {
     rating: rating.r, rated: rating.n > 0 && !R.isProvisional(rating),
     streak: Math.max(P.bestStreak(act), P.streak(act).n), bestRun: act.bestRun,
     wins: Object.values(stats).reduce((n, x) => n + x.w, 0), strongWins: (stats[3]?.w || 0) + (stats[4]?.w || 0), learned: act.learned,
+    ...AR.stats(),
   };
 }
 function checkAch(silent = false) {
@@ -2299,6 +2325,7 @@ function planItems() {
   } else out.push({ done: d.g > 0, t: d.g ? 'Партия сыграна' : 'Сыграть партию', h: '#/play', v: `+${P.POINTS.game}` });
   const due = dueIds().length;
   if (due || d.rv) out.push({ done: !due, t: due ? `Повторить ошибки: ${due}` : 'Ошибки повторены', h: due ? '#/puzzle/review' : '#/puzzles', v: due ? `${due}` : '' });
+  out.push({ done: AR.dailyDone(), t: AR.dailyDone() ? 'Задача дня решена' : 'Задача дня', h: AR.dailyDone() ? '#/arcade' : '#/puzzle/daily', v: '' });
   const need = puzzleTarget();
   out.push({ done: d.p >= need, t: `Решить ${need} ${plural(need, 'задачу', 'задачи', 'задач')}`, h: '#/puzzle/random', v: `${Math.min(d.p, need)}/${need}` });
   return out;
@@ -2573,6 +2600,13 @@ const palette = createPalette({
     A('Прогресс', 'chart', '#/progress', P.streak(act).n ? `серия ${P.streak(act).n}` : '', 'статистика достижения серия цель рейтинг');
     out.push({ group: 'Действия', title: 'Сохранить прогресс в файл', icon: icon('download'), keywords: 'резервная копия экспорт бэкап', run: exportProgress });
     out.push({ group: 'Действия', title: 'Загрузить прогресс из файла', icon: icon('upload'), keywords: 'резервная копия импорт восстановить', run: () => $('#import-file').click() });
+    A('Тренировки', 'bolt', '#/arcade', '', 'спринт время скорость задача дня зрение доски');
+    A('Задача дня', 'target', '#/puzzle/daily', AR.dailyDone() ? 'решена' : '', 'ежедневная');
+    A('Спринт · 3 минуты', 'bolt', '#/drill/sprint3', '', 'на время скорость шторм');
+    A('Спринт · 5 минут', 'bolt', '#/drill/sprint5', '', 'на время скорость шторм');
+    A('Найди клетку', 'eye', '#/drill/squares', '', 'координаты зрение доски');
+    A('Ход конём', 'eye', '#/drill/knight', '', 'конь маршрут зрение доски');
+    A('Шахи и взятия', 'eye', '#/drill/checks', '', 'найди все шахи взятия зрение');
     A('Все уроки', 'book', '#/lessons');
     A('Задачи и этюды', 'puzzle', '#/puzzles');
     for (const s of SECTIONS) for (const l of s.lessons) {
@@ -2692,7 +2726,7 @@ if (standalone() || engaged()) persistStorage();
 
 // ---------------- Навигация ----------------
 // Глубина экрана: при возврате «наверх» анимация идёт в обратную сторону
-const DEPTH = { '': 0, welcome: 0, progress: 1, lessons: 1, puzzles: 1, play: 1, games: 1, lesson: 2, puzzle: 2, review: 2 };
+const DEPTH = { '': 0, welcome: 0, progress: 1, lessons: 1, puzzles: 1, play: 1, games: 1, arcade: 1, lesson: 2, puzzle: 2, review: 2, drill: 2 };
 let lastDepth = 0;
 function route() {
   const h = location.hash || '#/';
@@ -2707,6 +2741,7 @@ function route() {
   if (page !== 'lesson') stopLessonTimers();
   if (page !== 'puzzle') clearTimeout(Z.timer);
   if (page !== 'review') RV.run++; // ушли с разбора — анализ останавливается (продолжится при возврате)
+  if (page !== 'drill') AR.leave();
   if (page === 'lesson') { $('#lesson').hidden = false; openLesson(id); }
   else if (page === 'lessons') { $('#lessons').hidden = false; renderLessons(); }
   else if (page === 'progress') { $('#progress').hidden = false; renderProgress(); }
@@ -2719,10 +2754,12 @@ function route() {
   else if (page === 'puzzles') { $('#puzzles').hidden = false; renderPuzzleList(); }
   else if (page === 'games') { $('#games').hidden = false; renderGames(); }
   else if (page === 'review') { $('#review').hidden = false; openReview(id); }
+  else if (page === 'arcade') { $('#arcade').hidden = false; AR.renderList(); }
+  else if (page === 'drill') { $('#drill').hidden = false; AR.open(id); }
   else if (page === 'puzzle') { $('#puzzle').hidden = false; openPuzzle(id, h.split('/')[3] ? +h.split('/')[3] - 1 : undefined); }
   else if (page === 'welcome' || needsWelcome()) { $('#welcome').hidden = false; renderWelcome(); }
   else { $('#home').hidden = false; renderHome(); }
-  document.body.dataset.nav = !$('#welcome').hidden ? 'welcome' : page === 'lesson' ? 'lessons' : page === 'puzzle' ? (id === 'random' ? 'random' : 'puzzles') : page === 'review' ? 'games' : page || 'home';
+  document.body.dataset.nav = !$('#welcome').hidden ? 'welcome' : page === 'lesson' ? 'lessons' : page === 'puzzle' ? (id === 'random' ? 'random' : id === 'daily' ? 'arcade' : 'puzzles') : page === 'review' ? 'games' : page === 'drill' ? 'arcade' : page || 'home';
   renderSide();
   window.scrollTo(0, 0);
   $('#main').scrollTop = 0;
@@ -2740,6 +2777,8 @@ function renderSide() {
   const due = dueIds().length;
   $('#side-due').textContent = due ? `${due}` : '';
   $('#side-due').classList.toggle('badge', !!due);
+  const sb = AR.stats().sprintBest;
+  $('#side-arcade').textContent = sb ? `${sb}` : '';
   if (!G.states.length) loadGame();
   $('#side-play').textContent = G.states.length > 1 && gameActive() ? 'идёт' : '';
   $('#side-games').textContent = archive.length ? `${archive.length}` : '';
