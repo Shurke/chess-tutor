@@ -478,6 +478,25 @@ for (const [name, opts] of [['iPhone SE', devices['iPhone SE']], ['iPhone 13', d
   check(!bad.length && !p.errors.length, `${name}${bad.length ? ': ' + bad.join(' ') : ''}${p.errors.length ? ' ' + p.errors.join('; ') : ''}`);
 }
 
+console.log('Разбор партии');
+{
+  const p = await page(devices['iPhone 13'], () => {
+    localStorage.setItem('chess-tutor-profile', '{"level":null}');
+    localStorage.setItem('chess-tutor-games', JSON.stringify([{ id: 7, imported: true, moves: 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f7', white: 'А', black: 'Б', result: '1-0', date: 1, human: null }]));
+  });
+  await p.goto(URL0 + '#/review/7');
+  await p.waitForFunction(() => !document.querySelector('#rv-sum .rv-progress'), null, { timeout: 20000 });
+  await p.click('#rv-moves [data-ply="6"]');
+  await p.waitForTimeout(200);
+  check(await p.locator('#rv-board svg.arrows .played.blunder').count() === 1 && await p.locator('#rv-board svg.arrows .best').count() === 1,
+    'на грубой ошибке стрелки: сыгранный ход и ход сильнее');
+  check(/Кf6 — сыграно.*— сильнее/s.test(await p.locator('#rv-card .rv-legend').innerText()), 'подпись к стрелкам называет ходы');
+  await p.click('#rv-moves [data-ply="1"]');
+  await p.waitForTimeout(200);
+  check(await p.locator('#rv-board svg.arrows').count() === 0, 'на хорошем ходе стрелок нет');
+  check(!p.errors.length, `без ошибок в консоли${p.errors.length ? ': ' + p.errors.join('; ') : ''}`);
+}
+
 console.log('Офлайн');
 {
   const ctx = await browser.newContext();

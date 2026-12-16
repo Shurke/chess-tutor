@@ -285,7 +285,13 @@ export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArro
       extra: gameExists(T.r.g) ? `<a class="link-btn cm-game" href="#/review/${T.r.g}">Открыть разбор этой партии</a>` : '',
     }).replace('class="card ex-card"', 'class="card ex-card cm-explain"');
     if (ex?.mate) mateMap(board, ex.mate, $('#cm-more'));
-    else if (best && !isBest) drawArrows(board, [{ from: best.from, to: best.to, cls: 'best' }]);
+    else {
+      // твой ход из партии (красная) и лучший ход (зелёная)
+      const arr = [];
+      if (played && C.uci(played) !== u) arr.push({ from: played.from, to: played.to, cls: 'played blunder' });
+      if (best && !isBest) arr.push({ from: best.from, to: best.to, cls: 'best' });
+      drawArrows(board, arr);
+    }
     buttons();
     onChange?.();
   }

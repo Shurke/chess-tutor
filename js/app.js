@@ -1820,11 +1820,13 @@ function drawReview(animate = false) {
   const st = showBest ? states[k - 1] : states[k];
   rvBoard.flip = RV.e.human === 'b';
   rvBoard.set(st, { last: showBest ? null : moves[k - 1], interactive: false, animate });
+  // стрелки: сыгранный ход (цветом оценки) и ход сильнее (зелёная) — на неточностях и ошибках сразу,
+  // а по «Как было лучше» — на позиции до хода
   const arrows = [];
-  if (showBest) {
-    const bm = V.fromUci(states[k - 1], A[k - 1].b);
-    if (bm) arrows.push({ from: bm.from, to: bm.to, cls: 'best' });
-    if (bm && C.uci(bm) !== C.uci(moves[k - 1])) arrows.push({ from: moves[k - 1].from, to: moves[k - 1].to, cls: 'played' });
+  const alt = rvAlt();
+  if (alt && (showBest || V.BAD.has(j?.cls))) {
+    arrows.push({ from: alt.played.from, to: alt.played.to, cls: `played ${showBest ? '' : j.cls}` });
+    arrows.push({ from: alt.best.from, to: alt.best.to, cls: 'best' });
   }
   drawArrows(rvBoard, arrows);
   $('#rv-board').classList.toggle('is-alt', !!showBest);
@@ -1861,7 +1863,7 @@ function drawReview(animate = false) {
     card.innerHTML = `<div class="rv-head">${badge}<b>${num} ${V.san(states[k - 1], m)}${cls && SYM[cls] ? SYM[cls] : ''}</b>
         ${cls ? `<span class="rv-cls ${cls}">${V.CLASSES[cls].name}</span>` : ''}<span class="rv-eval tnum">${ev}</span></div>
       <p class="rv-text">${j ? (RV.e.imported ? '' : j.color === RV.e.human ? '' : '<span class="rv-by">Ход компьютера. </span>') + esc(j.text) : '<span class="muted">Компьютер ещё не дошёл до этого хода…</span>'}</p>
-      ${actionsHtml(j)}`;
+      ${legendHtml(j)}${actionsHtml(j)}`;
   }
 
   // список ходов
@@ -1881,6 +1883,22 @@ function drawReview(animate = false) {
   $('#rv-prev').disabled = $('#rv-first').disabled = k === 0;
   $('#rv-next').disabled = $('#rv-last').disabled = k === n;
   $('#rv-mistake').disabled = firstBad(k) == null && firstBad(0) == null;
+}
+
+// сыгранный ход и лучший ход движка, если они различаются
+function rvAlt() {
+  const { k, A, states, moves } = RV;
+  if (k < 1 || !A[k - 1]?.b) return null;
+  const best = V.fromUci(states[k - 1], A[k - 1].b), played = moves[k - 1];
+  if (!best || C.uci(best) === C.uci(played)) return null;
+  return { best, played, bestSan: V.san(states[k - 1], best), playedSan: V.san(states[k - 1], played) };
+}
+
+function legendHtml(j) {
+  const alt = rvAlt();
+  if (!alt || !(RV.best || V.BAD.has(j?.cls))) return '';
+  return `<div class="rv-legend" aria-hidden="true"><span class="lg ${RV.best ? 'played' : j.cls}"><i></i>${esc(alt.playedSan)} — сыграно</span>`
+    + `<span class="lg best"><i></i>${esc(alt.bestSan)} — сильнее</span></div>`;
 }
 
 function actionsHtml(j) {
