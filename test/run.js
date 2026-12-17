@@ -228,6 +228,22 @@ for (const set of PUZZLE_SETS) {
 }
 
 {
+  // «Лишняя фигура: бери!» обещает незащищённую фигуру: первый ход ученика берёт фигуру (не пешку),
+  // которую после взятия нечем отыграть. Комбинации со жертвами и отвлечением сюда не годятся.
+  const set = PUZZLE_SETS.find((s) => s.id === 'material');
+  const find = (st, u) => C.legalMoves(st).find((m) => C.sqName(m.from) + C.sqName(m.to) === u.slice(0, 4));
+  let bad = 0;
+  for (const [id, fen, line] of set.puzzles) {
+    const [opp, mine] = line.split(' ');
+    const st = C.makeMove(C.parseFEN(fen), find(C.parseFEN(fen), opp));
+    const m = find(st, mine);
+    const after = C.makeMove(st, m);
+    if (!m.captured || 'pP'.includes(m.captured) || C.attacked(after.b, m.to, after.turn)) { bad++; fail(`material/${id}: первый ход не забирает незащищённую фигуру`); }
+  }
+  if (!bad) ok(`material: во всех ${set.puzzles.length} задачах первым ходом берётся незащищённая фигура`);
+}
+
+{
   // Добавочные задачи случайного режима: тема — id одного из наборов выше.
   const sets = new Map(PUZZLE_SETS.map((s) => [s.id, s]));
   let good = 0;
