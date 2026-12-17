@@ -225,6 +225,9 @@ h1 { font-size: 34px; margin: 0; letter-spacing: -.025em; font-weight: 750; }
   box-shadow: var(--hi-acc), 0 0 0 1px var(--accent-lo), 0 1px 2px rgba(var(--sh), .15), 0 6px 14px -6px rgba(47, 125, 85, .6); }
 .btn.ghost { background: linear-gradient(var(--card), var(--card-2)); box-shadow: var(--hi), var(--e1); }
 .btn[hidden] { display: none; }
+/* Ссылка-кнопка: центрируем текст так же, как у <button> */
+a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; text-align: center; text-decoration: none; }
+a.btn.big { display: flex; }
 
 .seg { display: flex; background: var(--bg-2); border-radius: 12px; padding: 3px; box-shadow: inset 0 1px 2px rgba(var(--sh), .1), inset 0 0 0 1px var(--hair); }
 .seg button { flex: 1; border: 0; background: none; height: 34px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--muted);
