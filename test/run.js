@@ -115,6 +115,12 @@ function checkLine(line, st, idx = 0, played = []) {
 function checkStep(s) {
   const { st, errs } = checkFEN(s.fen);
   if (!s.text) errs.push('нет текста');
+  // Ходы в текстах — русской нотацией, как везде в приложении (Кf3, а не Nf3)
+  for (const k of ['text', 'hint', 'wrong', 'done']) {
+    const en = s[k]?.match(/(?<![A-Za-z0-9/])[KQRBN][a-h]?[1-8]?x?[a-h][1-8]/);
+    if (en) errs.push(`английская нотация «${en[0]}» в ${k}`);
+  }
+  if (s.doneMarks && !s.doneMarks.every((x) => SQ.test(x))) errs.push(`плохие doneMarks ${JSON.stringify(s.doneMarks)}`);
   switch (s.goal) {
     case 'read':
       break;

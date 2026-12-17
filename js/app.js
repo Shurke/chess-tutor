@@ -736,11 +736,17 @@ function solved() {
   L.solved = true;
   chime();
   requestAnimationFrame(() => lessonBoard.celebrate());
-  feedback(PRAISE[Math.floor(Math.random() * PRAISE.length)], 'ok');
+  const s = step();
+  // done — пояснение после сыгранного варианта (вместо похвалы), doneMarks — на что смотреть
+  if (s.done) {
+    $('#lesson-feedback').innerHTML = s.done;
+    $('#lesson-feedback').className = 'feedback ok';
+  } else feedback(PRAISE[Math.floor(Math.random() * PRAISE.length)], 'ok');
   $('#btn-next').hidden = false;
   $('#btn-hint').hidden = true;
   $('#btn-retry').hidden = false;
   drawLesson();
+  for (const sq of s.doneMarks || []) lessonBoard.mark(sq, 'wrong');
 }
 
 function wrong(msg = 'Не совсем. Попробуй ещё раз!') {
