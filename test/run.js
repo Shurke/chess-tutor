@@ -649,6 +649,9 @@ console.log('\nОбъяснение решений');
   check(fork && !fork.mate, 'ход без мата разбирается');
   const f2 = X.explainLine(C.parseFEN('2r1k3/8/8/1N6/8/8/8/4K3 w - - 0 1'), ['b5d6', 'e8d7', 'd6c8']);
   check(f2.motif === 'fork' && /вилка/.test(f2.lead) && /выигрываешь ладью/.test(f2.lead) && f2.steps[1].note.includes('король уходит'), `вилка: «${f2.lead}»`);
+  // Тихий защитный ход в конце варианта не должен выглядеть зевком (Xypt7: 1…Лxd7 2.Сb4 Кd6)
+  const blk = X.explainLine(C.makeMove(C.parseFEN('2R2bk1/5pp1/7p/4N3/4n3/1PB1P3/6PK/3r4 w - - 2 31'), V.fromUci(C.parseFEN('2R2bk1/5pp1/7p/4N3/4n3/1PB1P3/6PK/3r4 w - - 2 31'), 'e5d7')), ['d1d7', 'c3b4', 'e4d6']);
+  check(/нападает на слона f8/.test(blk.steps[1].note) && /закрывает слона f8/.test(blk.steps[2].note) && /защищён/.test(blk.steps[2].note) && /Кd6: закрывает/.test(blk.lead), `защитный ход объясняется: «${blk.lead}»`);
   const sac = X.explainLine(C.parseFEN('6k1/5ppp/8/8/8/8/1r3PPP/1R1Q2K1 w - - 0 1'), ['d1d8']);
   check(sac.mate?.name === 'Мат по последней горизонтали', 'мат по последней горизонтали ферзём');
 

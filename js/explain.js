@@ -262,6 +262,19 @@ function mateThreat(st, me) {
   return null;
 }
 
+// Фигуру на поле sq можно выгодно взять: её бьют, а защиты нет, или бьёт более дешёвая фигура, или нападающих больше.
+function enPrise(b, sq) {
+  const p = b[sq];
+  if (!p || type(p) === 'k') return false;
+  const c = C.colorOf(p), att = attackers(b, sq, enemy(c));
+  if (!att.length) return false;
+  const def = attackers(b, sq, c);
+  return !def.length || Math.min(...att.map((i) => VAL[type(b[i])])) < VAL[type(p)] || att.length > def.length;
+}
+
+const mineOf = (b, c) => b.map((p, i) => (p && C.colorOf(p) === c && type(p) !== 'k' ? i : -1)).filter((i) => i >= 0);
+const defendedBy = (b, i) => `${FEM[type(b[i])] ? 'защищена' : 'защищён'} ${list(attackers(b, i, C.colorOf(b[i])).map((j) => pieceAt(b, j, INS)))}`;
+
 /**
  * Пометка к одному ходу варианта: { tags: [...], note: 'текст', idea: 'объяснение идеи' }.
  * mine — ход ученика (атакующей стороны). next — следующий ход варианта (для «жертвы» и «размена»).
@@ -315,12 +328,29 @@ export function moveNote(st, m, mine, next = null, next2 = null) {
       }
     }
     if (tn && !recaptured && !tags.some((g) => ['sacrifice', 'mate'].includes(g)) && !idea) idea = `${ACC[tn]} можно просто забрать`;
+    // Тихий ход без тактики: что он делает. Иначе ход вроде «Кd6» под боем слона выглядит как зевок.
+    if (s !== 'mate' && !recaptured) {
+      const me = st.turn;
+      const saved = mineOf(st.b, me).filter((i) => i !== m.from && enPrise(st.b, i) && !enPrise(after.b, i));
+      const blocked = saved.filter((i) => attackers(st.b, i, enemy(me)).some((a) => 'brq'.includes(type(st.b[a])) && between(a, i).includes(m.to)));
+      if (blocked.length) add('block', `закрывает ${list(blocked.map((i) => pieceAt(after.b, i, ACC)))}`);
+      else if (!tn && !tags.length && enPrise(st.b, m.from) && !enPrise(after.b, m.to)) add('escape', 'уходит из-под удара');
+      const tg = targetsOf(after.b, m.to).filter((j) => type(after.b[j]) !== 'k');
+      if (tg.length === 1 && !tags.some((g) => g !== 'block' && g !== 'capture')) add('attack', `нападает на ${pieceAt(after.b, tg[0], ACC)}`);
+      if (attackers(after.b, m.to, enemy(me)).length && attackers(after.b, m.to, me).length && !enPrise(after.b, m.to)) add('defended', defendedBy(after.b, m.to));
+    }
   } else {
     const n = C.legalMoves(st).length;
     const wasCheck = C.inCheck(st);
     if (tn) parts.push(`берёт ${ACC[tn]}`);
     else if (wasCheck && t === 'k') parts.push('король уходит от шаха');
     else if (wasCheck) parts.push('закрывается от шаха');
+    // Ответ соперника с угрозой: на что он нападает
+    if (s !== 'mate') {
+      const me = enemy(st.turn);
+      const hit = mineOf(after.b, me).filter((i) => enPrise(after.b, i) && !enPrise(st.b, i) && attacksFrom(after.b, m.to).includes(i));
+      if (hit.length) parts.push(`нападает на ${list(hit.map((i) => pieceAt(after.b, i, ACC)))}`);
+    }
     if (n === 1) { tags.push('forced'); parts.push('единственный ход'); }
     if (s === 'check') parts.push('шах');
   }
@@ -375,6 +405,9 @@ export function explainLine(st, line, opts = {}) {
   } else {
     if (key) lead.push(key === first ? `${cap(first.san)} — ${key.idea}.` : `Главный ход — ${key.san}: ${key.idea}.`);
     else if (first.idea) lead.push(`${first.san}: ${first.idea}.`);
+    // Защитный ответ ученика дальше по варианту — сказать прямо, чтобы ход не казался зевком
+    const k2 = steps.findIndex((x, k) => k > 0 && x.mine && x.tags.some((g) => g === 'block' || g === 'escape'));
+    if (k2 > 0 && !steps[k2 - 1].mine) lead.push(`На ${steps[k2 - 1].san} — ${steps[k2].san}: ${steps[k2].note}.`);
     const net = V.playLine(st, line, me, line.length);
     const promo = myMoves.find((x) => x.tags.includes('promo'));
     if (net.net >= 200 && net.won) lead.push(`Итог: ты выигрываешь ${ACC[net.won]}${net.lost ? ` за ${ACC[net.lost]}` : ''}.`);
