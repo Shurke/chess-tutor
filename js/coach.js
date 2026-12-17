@@ -355,11 +355,13 @@ export function headline(s, prof) {
   const tm = topMotif(s, 8, w ? w.id : null) || (w ? null : topMotif(s));
   if (tm) {
     const M = MOTIFS[tm.motif];
-    return {
+    const h = {
       skill: M.skill, motif: tm.motif,
       title: HEAD_TITLE[tm.motif] || `Главное сейчас: ${skillById(M.skill).name.toLowerCase()}`,
-      text: `В ${tm.inGames} из ${tm.games} последних ${plural(tm.games, 'партии', 'партий', 'партий')} ты ${M.few}${tm.k > tm.inGames ? ` — всего ${tm.k} ${plural(tm.k, 'раз', 'раза', 'раз')}` : ''}. Над этим и поработаем.`,
+      fact: `В ${tm.inGames} из ${tm.games} последних ${plural(tm.games, 'партии', 'партий', 'партий')} ты ${M.few}${tm.k > tm.inGames ? ` — всего ${tm.k} ${plural(tm.k, 'раз', 'раза', 'раз')}` : ''}.`,
     };
+    h.text = `${h.fact} Над этим и поработаем.`;
+    return h;
   }
   if (w) {
     const st = strongest(prof);
@@ -423,20 +425,20 @@ export function buildPlan(s, ctx) {
   // Фокус дня — самый слабый навык
   const skill = head.skill;
   if (skill === 'opening') {
-    if (ctx.opDue) add({ id: 'op', kind: 'op', why: `${head.text} Повтори линии по памяти, пока они не забылись.` });
-    else if (ctx.opNext) add({ id: 'opnew', kind: 'opnew', ref: ctx.opNext.href, name: ctx.opNext.name, why: `${head.text} Выучи линию «${ctx.opNext.name}» — с ней первые ходы будут уверенными.` });
-    else if (!ctx.lessons?.opening) add({ id: 'lesson:opening', kind: 'lesson', ref: 'opening', why: `${head.text} Урок о принципах дебюта поможет.` });
+    if (ctx.opDue) add({ f: 1, id: 'op', kind: 'op', why: `${head.text} Повтори линии по памяти, пока они не забылись.` });
+    else if (ctx.opNext) add({ f: 1, id: 'opnew', kind: 'opnew', ref: ctx.opNext.href, name: ctx.opNext.name, why: `${head.text} Выучи линию «${ctx.opNext.name}» — с ней первые ходы будут уверенными.` });
+    else if (!ctx.lessons?.opening) add({ f: 1, id: 'lesson:opening', kind: 'lesson', ref: 'opening', why: `${head.text} Урок о принципах дебюта поможет.` });
   } else if (skill === 'vision') {
-    add({ id: 'drill', kind: 'drill', ref: 'squares', target: 1, why: `${head.text} Пара минут «Найди клетку» каждый день — и доска станет «прозрачной».` });
+    add({ f: 1, id: 'drill', kind: 'drill', ref: 'squares', target: 1, why: `${head.text} Пара минут «Найди клетку» каждый день — и доска станет «прозрачной».` });
   } else if (skill) {
     const M = tm && MOTIFS[tm.motif].skill === skill ? MOTIFS[tm.motif] : null;
     const lesson = M?.lesson && !ctx.lessons?.[M.lesson] ? M.lesson : null;
-    if (lesson) add({ id: `lesson:${lesson}`, kind: 'lesson', ref: lesson, why: `${head.text} Сначала урок «${names.lesson(lesson)}» — там разобрано, как этого избежать.` });
+    if (lesson) add({ f: 1, id: `lesson:${lesson}`, kind: 'lesson', ref: lesson, why: `${head.text} Сначала урок «${names.lesson(lesson)}» — там разобрано, как этого избежать.` });
     const set = skill === 'safety' ? (M?.set || 'material') : skill === 'endgame' ? 'endgame' : (M?.set && THEME_SKILL[M.set] === skill ? M.set : weakTheme(skill, ctx.themes, s));
     if (set) {
       const th = ctx.themes?.[set];
       const acc = th && th.n >= 4 ? ` Сейчас без ошибок решаешь ${pct(th.c / th.n)}.` : '';
-      add({ id: `focus:${set}`, kind: 'focus', ref: set, target, why: `${lesson ? '' : `${head.text} `}Задачи на тему «${names.set(set)}» тренируют именно это.${acc}` });
+      add({ f: 1, id: `focus:${set}`, kind: 'focus', ref: set, target, why: `${lesson ? '' : `${head.text} `}Задачи на тему «${names.set(set)}» тренируют именно это.${acc}` });
     }
   }
 
@@ -461,6 +463,44 @@ export function buildPlan(s, ctx) {
 
   const cap = ctx.goal >= 20 ? 6 : ctx.goal >= 10 ? 5 : 4;
   return items.slice(0, cap);
+}
+
+// ---------------- Слова тренера к плану ----------------
+/** Что делаем в пункте плана — «Дальше …», «но сначала …». */
+function doPhrase(x, names) {
+  switch (x.kind) {
+    case 'mist': return 'повторим ошибки из твоих партий';
+    case 'rv': return 'повторим задачи, в которых ты ошибся';
+    case 'focus': return `решим задачи на тему «${names.set(x.ref)}»`;
+    case 'random': return 'решим задачи твоего уровня';
+    case 'lesson': return `пройдём урок «${names.lesson(x.ref)}»`;
+    case 'op': return 'повторим дебютные линии';
+    case 'opnew': return `выучим линию «${x.name || 'дебюта'}»`;
+    case 'drill': return 'потренируем зрение доски';
+    case 'game': return 'сыграем партию';
+    default: return 'решим задачу дня';
+  }
+}
+const CTA = { mist: 'Повторить ошибки', rv: 'Повторить задачи', focus: 'Решать задачи', random: 'Решать задачи', lesson: 'Открыть урок', op: 'Повторить дебюты', opnew: 'Учить линию', drill: 'Начать тренировку', game: 'Сыграть партию', daily: 'Задача дня' };
+
+/**
+ * Текст под заголовком тренера и кнопка — всегда про один и тот же следующий шаг плана.
+ * plan — пункты с done (planView), names — как в buildPlan. Возвращает { text, cta: { label, h } | null }.
+ */
+export function heroMessage(head, plan, names = { set: (x) => x, lesson: (x) => x }) {
+  const fact = head.fact || head.text;
+  // фокус дня — пункты про главное слабое место (у планов, собранных до флага f, узнаём по объяснению)
+  const isFocus = (x) => !!x.f || x.kind === 'focus' || x.kind === 'drill' || (!!head.skill && !!x.why?.startsWith(fact));
+  const next = plan.find((x) => !x.done);
+  const focus = plan.filter(isFocus);
+  const cta = next ? { label: CTA[next.kind] || 'Продолжить', h: next.h } : null;
+  if (!head.skill || !focus.length) {
+    return { text: next && plan.some((x) => x.done) ? `${head.text} Дальше по плану ${doPhrase(next, names)}.` : head.text, cta };
+  }
+  if (!next) return { text: `${fact} Сегодня ты над этим поработал, и весь план выполнен. Завтра продолжим.`, cta };
+  if (isFocus(next)) return { text: `${fact} Над этим и поработаем: ${doPhrase(next, names)}.`, cta };
+  if (focus.every((x) => x.done)) return { text: `${fact} Над этим сегодня уже поработали — фокус дня выполнен. Теперь ${doPhrase(next, names)}.`, cta };
+  return { text: `${fact} Над этим и поработаем, но сначала ${doPhrase(next, names)}.`, cta };
 }
 
 /** План дня: берём сохранённый на сегодня (чтобы не менялся на глазах) и дописываем новое — например, ошибки из только что сыгранной партии. */

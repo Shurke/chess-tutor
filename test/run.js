@@ -599,6 +599,18 @@ console.log('Персональный тренер');
   const plan = K.buildPlan(s2, ctx);
   check(plan[0].kind === 'mist' && plan.some((x) => x.id === 'lesson:hanging') && plan.some((x) => x.kind === 'focus' && x.ref === 'material'), `план: свои ошибки, урок и задачи по слабому месту (${plan.map((x) => x.id).join(', ')})`);
   check(plan.length <= 5 && plan.every((x) => x.why && x.why.length > 20), 'у каждого пункта плана есть объяснение');
+  {
+    const V = (x, done) => ({ ...x, done, h: '#/x' });
+    const hm = K.heroMessage(head, [V({ kind: 'mist', why: 'x' }, true), V({ f: 1, kind: 'focus', ref: 'material', why: head.text }, true), V({ kind: 'lesson', ref: 'spanish', why: 'y' }, false)], names);
+    check(/фокус дня выполнен/.test(hm.text) && /урок «spanish»/.test(hm.text) && !/Над этим и поработаем\./.test(hm.text) && hm.cta.label === 'Открыть урок', `тренер говорит о следующем шаге, когда фокус выполнен: «${hm.text}»`);
+    const h2 = K.heroMessage(head, plan.map((x) => V(x, false)), names);
+    check(/но сначала повторим ошибки/.test(h2.text) && h2.cta.label === 'Повторить ошибки', `до фокуса — сначала ошибки из партий: «${h2.text}»`);
+    const h3 = K.heroMessage(head, plan.map((x) => V(x, x.kind === 'mist')), names);
+    check(/поработаем: (пройдём урок|решим задачи)/.test(h3.text), `следующий шаг — сам фокус: «${h3.text}»`);
+    const h4 = K.heroMessage(head, plan.map((x) => V(x, true)), names);
+    check(!h4.cta && /план выполнен/.test(h4.text), 'план выполнен — без кнопки');
+    check(Object.values(['mist', 'rv', 'focus', 'random', 'lesson', 'op', 'opnew', 'drill', 'game', 'daily']).every((k) => K.heroMessage(head, [V({ kind: k, ref: 'a' }, false)], names).cta.label.length <= 17), 'надписи на кнопке короткие');
+  }
   const s3 = K.fresh();
   const p3 = K.buildPlan(s3, { ...ctx, prof: K.profile(s3, {}), mistDue: 0, opDue: 0, gamesTotal: 0, lastGameDays: null });
   check(p3.some((x) => x.kind === 'random') && p3.some((x) => x.kind === 'lesson'), 'новичку: урок и задачи своего уровня, чтобы узнать его');

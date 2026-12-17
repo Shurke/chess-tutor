@@ -2737,8 +2737,9 @@ function coachData() {
   const { prof, items } = coachPlan();
   const actv = K.active(trainer);
   const wk = K.weekKey();
+  const head = K.headline(trainer, prof);
   return {
-    head: K.headline(trainer, prof), prof, plan: items, ms: K.mistakeStats(trainer),
+    head, hero: K.heroMessage(head, items, coachNames), prof, plan: items, ms: K.mistakeStats(trainer),
     recent: actv.sort((a, b) => b[1].at - a[1].at || a[1].k - b[1].k),
     nextDue: actv.length ? Math.min(...actv.map(([, r]) => r.due)) : null,
     gamesTotal: archive.filter((e) => !e.imported).length,

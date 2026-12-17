@@ -114,7 +114,6 @@ export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArro
 
   function renderScreen() {
     const d = data();
-    const next = d.plan.find((x) => !x.done);
     const doneN = d.plan.filter((x) => x.done).length;
     $('#coach-body').innerHTML = `
       <section class="coach-hero">
@@ -122,10 +121,10 @@ export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArro
         <div class="coach-hero-t">
           <small>${greet()}! · Тренер</small>
           <h3>${esc(d.head.title)}</h3>
-          <p>${esc(d.head.text)}</p>
+          <p>${esc(d.hero.text)}</p>
           ${d.study.busy ? `<p class="coach-study"><span class="spin" aria-hidden="true"></span>Разбираю твои партии: ${d.study.done} из ${d.study.total}…</p>`
             : d.study.pending ? `<p class="coach-study">${d.study.pending} ${plural(d.study.pending, 'партия ждёт', 'партии ждут', 'партий ждут')} разбора — открой этот экран ненадолго, и я их изучу.</p>` : ''}
-          ${next ? `<a class="btn primary coach-go" href="${next.h}">${icon('play')}<span>${doneN ? 'Продолжить' : 'Начать'}: ${esc(next.t)}</span></a>`
+          ${d.hero.cta ? `<a class="btn primary coach-go" href="${d.hero.cta.h}">${icon('play')}<span>${esc(d.hero.cta.label)}</span></a>`
             : `<p class="coach-done">${icon('check')} План на сегодня выполнен. Отличная работа!</p>`}
         </div>
       </section>

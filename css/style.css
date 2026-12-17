@@ -1096,7 +1096,7 @@ svg.arrows .played.blunder { fill: color-mix(in srgb, var(--c-blunder) 72%, tran
 .coach-hero-t small { font-size: 13px; color: var(--muted); font-weight: 500; }
 .coach-hero-t h3 { margin: 2px 0 6px; font-size: 21px; letter-spacing: -.02em; line-height: 1.2; }
 .coach-hero-t p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--ink-2); }
-.coach-go { margin-top: 14px; max-width: 100%; }
+.coach-go { margin-top: 14px; max-width: 100%; padding: 0 22px 0 18px; }
 .coach-go span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .coach-done { display: flex; align-items: center; gap: 8px; margin-top: 12px !important; color: var(--accent) !important; font-weight: 650; }
 .coach-done .ico { stroke-width: 3; }
