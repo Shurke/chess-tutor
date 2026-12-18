@@ -111,6 +111,8 @@ export function playLine(st, all, color, max) {
   // взаимно уничтожаем одинаковые фигуры: «отдал ладью, взял ладью» — не потеря
   const lost = lostT.slice(), won = wonT.slice();
   for (let k = lost.length - 1; k >= 0; k--) { const j = won.indexOf(lost[k]); if (j >= 0) { won.splice(j, 1); lost.splice(k, 1); } }
+  // конь за слона — тоже размен
+  for (let k = lost.length - 1; k >= 0; k--) { const j = won.findIndex((t) => 'nb'.includes(t) && 'nb'.includes(lost[k])); if (j >= 0) { won.splice(j, 1); lost.splice(k, 1); } }
   const top = (arr) => arr.reduce((a, t) => (!a || MAT[t] > MAT[a] ? t : a), null);
   const lostTop = top(lost), wonTop = top(won);
   const at = (t, own) => steps.findIndex((m, k) => k < end && m.captured && m.captured.toLowerCase() === t && (C.colorOf(m.captured) === color) === own);

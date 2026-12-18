@@ -374,6 +374,15 @@ export function explainLine(st, line, opts = {}) {
     s = C.makeMove(s, m);
   }
   if (!moves.length) return null;
+  // Вариант кончается взятием ученика, а взявшую фигуру можно выгодно забрать (Сxd6, а пешка e5 берёт слона):
+  // покажем это ответное взятие, иначе кажется, что фигура выиграна даром, а итог считается неверно.
+  const last = moves.at(-1).m;
+  if (moves.at(-1).st.turn === me && last.captured && !['mate', 'stalemate'].includes(C.status(s)) && enPrise(s.b, last.to)) {
+    const back = C.legalMoves(s).filter((x) => x.to === last.to)
+      .sort((a, b) => VAL[type(a.piece)] - VAL[type(b.piece)])[0];
+    if (back) { moves.push({ st: s, m: back }); s = C.makeMove(s, back); }
+  }
+  const full = moves.map(({ m }) => C.uci(m));
   const end = s;
   const blackFirst = st.turn === 'b';
   const steps = moves.map(({ st: p, m }, k) => {
@@ -408,9 +417,13 @@ export function explainLine(st, line, opts = {}) {
     // Защитный ответ ученика дальше по варианту — сказать прямо, чтобы ход не казался зевком
     const k2 = steps.findIndex((x, k) => k > 0 && x.mine && x.tags.some((g) => g === 'block' || g === 'escape'));
     if (k2 > 0 && !steps[k2 - 1].mine) lead.push(`На ${steps[k2 - 1].san} — ${steps[k2].san}: ${steps[k2].note}.`);
-    const net = V.playLine(st, line, me, line.length);
+    // opts.prev = { st, u } — ход соперника перед задачей; если он что-то взял, это тоже входит в итог
+    // (Лxf5 забрала коня, exf5 забирает ладью: чёрные выигрывают ладью за коня, а не целую ладью).
+    const pm = opts.prev && V.fromUci(opts.prev.st, opts.prev.u);
+    const net = pm?.captured ? V.playLine(opts.prev.st, [opts.prev.u, ...full], me, full.length + 1) : V.playLine(st, full, me, full.length);
     const promo = myMoves.find((x) => x.tags.includes('promo'));
-    if (net.net >= 200 && net.won) lead.push(`Итог: ты выигрываешь ${ACC[net.won]}${net.lost ? ` за ${ACC[net.lost]}` : ''}.`);
+    if (net.won === 'r' && 'nb'.includes(net.lost || '-') && net.net === 200) lead.push('Итог: ты выигрываешь качество — ладью за лёгкую фигуру.');
+    else if (net.net >= 200 && net.won) lead.push(`Итог: ты выигрываешь ${ACC[net.won]}${net.lost ? ` за ${ACC[net.lost]}` : ''}.`);
     else if (net.net >= 100 && net.won === 'p') lead.push('Итог: ты выигрываешь пешку.');
     else if (promo && net.net >= 0) lead.push(`Итог: у тебя появляется ${type(promo.san.slice(-1)) === 'ф' ? 'новый ферзь' : 'новая фигура'}.`);
     else if (opts.cp != null) lead.push(`Итог: ${V.standing(opts.cp)}.`);
@@ -419,7 +432,7 @@ export function explainLine(st, line, opts = {}) {
       lead.push(`Итог: ${V.standing(cp)}.`);
     }
   }
-  return { lead: lead.join(' '), steps, mate, motif, end };
+  return { lead: lead.join(' '), steps, mate, motif, end, line: full };
 }
 
 export function whyWrong(st, m, a1, best = []) {

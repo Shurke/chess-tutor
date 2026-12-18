@@ -2415,7 +2415,8 @@ function pzExplain(wrong) {
   const src = Z.set.review ? Z.set.src[Z.k] : Z.set;
   if (!Z.solved || src.study || !Z.base || !Z.line.length) { box.hidden = true; box.innerHTML = ''; return; }
   const run = Z.exRun;
-  const ex = X.explainLine(Z.base, Z.line);
+  const prev = Z.p.pre ? { st: C.parseFEN(Z.p.fen), u: Z.p.moves[0] } : null;
+  const ex = X.explainLine(Z.base, Z.line, { prev });
   if (!ex) return;
   let why = null;
   const paint = () => {
@@ -2424,13 +2425,13 @@ function pzExplain(wrong) {
     box.innerHTML = X.toHTML(ex, { wrong: why, play: true });
     box.hidden = false;
     mateMap(pzBoard, ex.mate, box);
-    linePlayer(pzBoard, Z.base, Z.line, box, () => { drawPuzzle(); drawArrows(pzBoard, []); mateMap(pzBoard, ex.mate, box); });
+    linePlayer(pzBoard, Z.base, ex.line, box, () => { drawPuzzle(); drawArrows(pzBoard, []); mateMap(pzBoard, ex.mate, box); });
   };
   paint();
   // итог без мата и без выигрыша материала — оценим конечную позицию движком
   if (!ex.mate && !/Итог/.test(ex.lead)) {
     E.analyse(ex.end, { time: 200, depth: 14 }).then((r) => {
-      const e2 = X.explainLine(Z.base, Z.line, { endEval: { s: r.score, m: r.mate } });
+      const e2 = X.explainLine(Z.base, Z.line, { prev, endEval: { s: r.score, m: r.mate } });
       if (e2) { ex.lead = e2.lead; paint(); }
     });
   }

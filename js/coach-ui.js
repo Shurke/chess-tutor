@@ -294,7 +294,7 @@ export function createCoach({ Board, icon, plural, S, chime, haptic, E, drawArro
       drawArrows(board, arr);
     };
     arrows();
-    linePlayer(board, T.st, pv.slice(0, 9), $('#cm-more'), () => { board.set(after, { last: m, interactive: false }); drawArrows(board, []); arrows(); });
+    linePlayer(board, T.st, ex?.line || pv.slice(0, 9), $('#cm-more'), () => { board.set(after, { last: m, interactive: false }); drawArrows(board, []); arrows(); });
     buttons();
     onChange?.();
   }

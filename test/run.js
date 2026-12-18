@@ -721,10 +721,17 @@ console.log('\nОбъяснение решений');
   const fork = X.explainLine(C.parseFEN('r3k3/8/8/8/8/8/8/3NK3 w - - 0 1'), ['d1c3']);
   check(fork && !fork.mate, 'ход без мата разбирается');
   const f2 = X.explainLine(C.parseFEN('2r1k3/8/8/1N6/8/8/8/4K3 w - - 0 1'), ['b5d6', 'e8d7', 'd6c8']);
-  check(f2.motif === 'fork' && /вилка/.test(f2.lead) && /выигрываешь ладью/.test(f2.lead) && f2.steps[1].note.includes('король уходит'), `вилка: «${f2.lead}»`);
+  check(f2.motif === 'fork' && /вилка/.test(f2.lead) && /качество/.test(f2.lead) && f2.steps.at(-1).san === 'Крxc8' && f2.steps[1].note.includes('король уходит'), `вилка: «${f2.lead}»`);
   // Тихий защитный ход в конце варианта не должен выглядеть зевком (Xypt7: 1…Лxd7 2.Сb4 Кd6)
   const blk = X.explainLine(C.makeMove(C.parseFEN('2R2bk1/5pp1/7p/4N3/4n3/1PB1P3/6PK/3r4 w - - 2 31'), V.fromUci(C.parseFEN('2R2bk1/5pp1/7p/4N3/4n3/1PB1P3/6PK/3r4 w - - 2 31'), 'e5d7')), ['d1d7', 'c3b4', 'e4d6']);
   check(/нападает на слона f8/.test(blk.steps[1].note) && /закрывает слона f8/.test(blk.steps[2].note) && /защищён/.test(blk.steps[2].note) && /Кd6: закрывает/.test(blk.lead), `защитный ход объясняется: «${blk.lead}»`);
+  // Последнее взятие можно отыграть (01Y2F: 1…exf5 2.Кd6+ Сxd6, а пешка e5 берёт слона): показать ответ и считать итог с ним,
+  // вместе с ходом соперника перед задачей (Лxf5 забрала коня) — это качество, а не целая ладья.
+  const s01 = C.parseFEN('r3kb1r/pp1q1ppp/4p3/4Pn2/3pN3/2P4P/PP3RP1/R1BQ2K1 w kq - 0 15');
+  const rec = X.explainLine(C.makeMove(s01, V.fromUci(s01, 'f2f5')), ['e6f5', 'e4d6', 'f8d6'], { prev: { st: s01, u: 'f2f5' } });
+  check(rec.line.join(' ') === 'e6f5 e4d6 f8d6 e5d6' && rec.steps.at(-1).san === 'exd6' && /берёт слона/.test(rec.steps.at(-1).note) && /качество/.test(rec.lead), `ответное взятие в конце варианта: «${rec.lead}» ${rec.line.join(' ')}`);
+  const clean = X.explainLine(C.parseFEN('4k3/8/8/8/8/8/3r4/3RK3 w - - 0 1'), ['d1d2']);
+  check(clean.line.length === 1 && /выигрываешь ладью/.test(clean.lead), `чистое взятие не дополняется: «${clean.lead}»`);
   const sac = X.explainLine(C.parseFEN('6k1/5ppp/8/8/8/8/1r3PPP/1R1Q2K1 w - - 0 1'), ['d1d8']);
   check(sac.mate?.name === 'Мат по последней горизонтали', 'мат по последней горизонтали ферзём');
 
