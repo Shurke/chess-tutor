@@ -524,7 +524,7 @@ function weekMetrics(act, s, games, start) {
     const d = act.days?.[k];
     if (!d || !d.pts) continue;
     m.active++;
-    if (d.pts >= (d.goal ?? act.goal)) m.met++;
+    if ('pn' in d ? d.pm : d.pts >= (d.goal ?? act.goal)) m.met++; // как P.dayMet: цель — весь план дня
     m.pts += d.pts; m.p += d.p || 0; m.l += d.l || 0; m.g += d.g || 0; m.w += d.w || 0; m.o += d.o || 0; m.d += d.d || 0;
     if (!m.best || d.pts > m.best.pts) m.best = { key: k, pts: d.pts };
   }

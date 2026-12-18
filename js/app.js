@@ -2736,10 +2736,18 @@ function coachPlan() {
   // тренер узнал новые партии, а к плану ещё не приступали — собираем план заново, уже с их учётом
   const sig = Object.keys(trainer.games).length;
   if (trainer.plan && trainer.plan.sig !== sig && !trainer.plan.items.some((x) => planView(x).done)) trainer.plan = null;
-  const items = K.todayPlan(trainer, planCtx(prof));
+  const items = K.todayPlan(trainer, planCtx(prof)).map((x) => ({ ...x, ...planView(x) }));
   trainer.plan.sig = sig;
   saveTrainer();
-  return { prof, items: items.map((x) => ({ ...x, ...planView(x) })) };
+  // цель дня — весь план: отмечаем в записи дня, сколько пунктов выполнено
+  const was = P.goalMet(act, P.dayKey());
+  const d = P.dayOf(act, P.dayKey()), done = items.filter((x) => x.done).length;
+  if (d.pd !== done || d.pn !== items.length || (!was && done >= items.length && d.pts > 0)) {
+    P.setPlan(act, done, items.length);
+    saveAct();
+    if (!was && P.goalMet(act, P.dayKey())) goalReached();
+  }
+  return { prof, items };
 }
 
 function coachData() {
@@ -2791,20 +2799,22 @@ const pct = (x) => `${Math.round(x * 100)}%`;
 
 const STREAK_MARKS = [3, 7, 14, 30, 50, 100, 200, 365];
 function track(kind, extra) {
-  const was = P.goalMet(act, P.dayKey());
   P.record(act, kind, extra);
   saveAct();
-  if (!was && P.goalMet(act, P.dayKey())) {
-    const n = P.streak(act).n;
-    setTimeout(() => {
-      S.play('goal'); haptic('win'); FX.confetti(1);
-      if (STREAK_MARKS.includes(n)) setTimeout(() => FX.shower(1.2), 500);
-    }, 700);
-    setTimeout(() => toast(n > 1 ? `Цель дня выполнена · ${nDays(n)} подряд` : 'Цель дня выполнена',
-      { action: 'Прогресс', onAction: go('#/progress') }), 900);
-  }
-  checkAch();
+  // пункты плана смотрят на итог занятия (урок пройден, ошибка повторена) — он записывается чуть позже
+  setTimeout(() => { coachPlan(); checkAch(); }, 0);
 }
+// Все пункты плана выполнены впервые за день
+function goalReached() {
+  const n = P.streak(act).n;
+  setTimeout(() => {
+    S.play('goal'); haptic('win'); FX.confetti(1);
+    if (STREAK_MARKS.includes(n)) setTimeout(() => FX.shower(1.2), 500);
+  }, 700);
+  setTimeout(() => toast(n > 1 ? `Цель дня выполнена · ${nDays(n)} подряд` : 'Цель дня выполнена',
+    { action: 'Прогресс', onAction: go('#/progress') }), 900);
+}
+const nItems = (n) => `${n} ${plural(n, 'пункт', 'пункта', 'пунктов')}`;
 
 // Итог попытки задачи: тема (для рекомендаций), серия чистых решений, очки.
 function pzAttempt(solved) {
@@ -2870,12 +2880,14 @@ const puzzleTarget = () => (act.goal >= 20 ? 10 : act.goal >= 10 ? 5 : 3);
 function planItems() { return coachPlan().items; }
 
 function renderToday() {
+  const plan = planItems();
   const d = P.dayOf(act, P.dayKey());
   const s = P.streak(act);
-  const met = d.pts >= act.goal;
-  const sub = met ? `Выполнена · ${nPts(d.pts)}`
-    : s.atRisk ? `Ещё ${nPts(act.goal - d.pts)} — и серия продолжится`
-      : `${d.pts} из ${act.goal} · ещё ${nPts(act.goal - d.pts)}`;
+  const met = P.goalMet(act, P.dayKey());
+  const done = plan.filter((x) => x.done).length, left = plan.length - done;
+  const sub = met ? `Выполнена${d.pts ? ` · ${nPts(d.pts)}` : ''}`
+    : s.atRisk ? `Ещё ${nItems(left)} плана — и серия продолжится`
+      : `${done} из ${plan.length} · ещё ${nItems(left)}`;
   // Выполненная цель сворачивается до строки заголовка; выбор «развернуть» помним до конца дня
   const open = !met || todayOpen();
   const el = $('#today');
@@ -2883,13 +2895,13 @@ function renderToday() {
   el.innerHTML = `
     <div class="today-top">
     <a class="today-head" href="#/progress">
-      ${goalRing(d.pts, act.goal)}
+      ${goalRing(met ? plan.length : done, plan.length)}
       <span class="today-txt"><b>Цель дня</b><small>${sub}</small></span>
       <span class="streak-pill ${s.n ? (s.today ? 'on' : 'risk') : ''}" title="Серия дней с выполненной целью">${icon('flame')}<b class="tnum">${s.n}</b></span>
     </a>${met ? `
     <button type="button" class="today-tog" id="today-tog" aria-expanded="${open}" aria-controls="today-plan" aria-label="${open ? 'Свернуть план дня' : 'Показать план дня'}">${icon('chev')}</button>` : ''}
     </div>
-    <div class="plan" id="today-plan"${open ? '' : ' hidden'}>${planItems().map((x) => `
+    <div class="plan" id="today-plan"${open ? '' : ' hidden'}>${plan.map((x) => `
       <a class="plan-item ${x.done ? 'is-done' : ''}" href="${x.h}">
         <span class="tick">${icon('check')}</span><span class="plan-t">${x.t}</span><em class="tnum">${x.v}</em>
       </a>`).join('')}
@@ -2932,18 +2944,20 @@ function heatmap() {
 function streakCard() {
   const s = P.streak(act), best = Math.max(P.bestStreak(act), s.n);
   const d = P.dayOf(act, P.dayKey());
-  const sub = s.today ? 'Цель на сегодня выполнена' : s.atRisk ? `Сегодня ещё ${nPts(Math.max(0, act.goal - d.pts))} — и серия продолжится` : 'Выполни цель дня, чтобы начать серию';
+  const done = d.pd || 0, total = d.pn || P.GOALS.find((g) => g.pts === act.goal)?.items || 4;
+  const left = Math.max(0, total - done);
+  const sub = s.today ? 'Цель на сегодня выполнена' : s.atRisk ? `Сегодня ещё ${nItems(left)} плана — и серия продолжится` : 'Выполни весь план дня, чтобы начать серию';
   return card('streak-card', '', `
     <div class="streak-top">
       <span class="streak-ico ${s.n ? (s.today ? 'on' : 'risk') : ''}">${icon('flame')}</span>
       <span class="streak-txt"><b><span class="tnum">${s.n}</span> ${plural(s.n, 'день', 'дня', 'дней')} подряд</b><small>${sub}${best > s.n ? ` · рекорд ${nDays(best)}` : ''}</small></span>
-      ${goalRing(d.pts, act.goal, 48)}
+      ${goalRing(s.today ? total : done, total, 48)}
     </div>
     ${heatmap()}
     <div class="goal-pick" role="radiogroup" aria-label="Цель дня">${P.GOALS.map((g) => `
-      <button role="radio" aria-checked="${act.goal === g.pts}" data-goal="${g.pts}"><b class="tnum">${g.pts}</b><span>${g.name}</span><small>${g.text}</small></button>`).join('')}
+      <button role="radio" aria-checked="${act.goal === g.pts}" data-goal="${g.pts}"><b class="tnum">${g.items}</b><span>${g.name}</span><small>${nItems(g.items).replace(/^\d+ /, '')} · ${g.text}</small></button>`).join('')}
     </div>
-    <p class="pnote">Задача — ${nPts(P.POINTS.puzzle)}, урок и партия — по ${P.POINTS.lesson}. Серия растёт каждый день, когда цель выполнена.</p>`);
+    <p class="pnote">Цель дня — выполнить все пункты плана на главной. Серия растёт каждый день, когда план выполнен целиком.</p>`);
 }
 
 function recommendations() {

@@ -4,9 +4,9 @@
 export const KEY = 'chess-tutor-activity';
 export const POINTS = { puzzle: 1, lesson: 3, game: 3, drill: 2, opening: 2 };
 export const GOALS = [
-  { pts: 5, name: 'Спокойно', text: '≈ 10 минут' },
-  { pts: 10, name: 'Регулярно', text: '≈ 20 минут' },
-  { pts: 20, name: 'Всерьёз', text: '≈ 40 минут' },
+  { pts: 5, items: 4, name: 'Спокойно', text: '≈ 10 минут' },
+  { pts: 10, items: 5, name: 'Регулярно', text: '≈ 20 минут' },
+  { pts: 20, items: 6, name: 'Всерьёз', text: '≈ 40 минут' },
 ];
 
 export const fresh = () => ({ goal: 5, days: {}, themes: {}, hist: [], ach: {}, run: 0, bestRun: 0, learned: 0 });
@@ -45,7 +45,18 @@ export function record(a, kind, extra = {}, t = Date.now()) {
 }
 
 export const goalOf = (a, key) => a.days[key]?.goal ?? a.goal;
-export const goalMet = (a, key) => !!a.days[key] && a.days[key].pts >= goalOf(a, key);
+/**
+ * Цель дня — весь план на сегодня. pd/pn — выполнено/всего пунктов, pm — план был выполнен целиком
+ * (флаг не снимается, даже если днём в план добавятся новые пункты). Дни до появления плана (без pn) — по очкам.
+ */
+export function setPlan(a, done, total, t = Date.now()) {
+  const d = today(a, t);
+  d.pd = done; d.pn = total;
+  if (total && done >= total && d.pts > 0) d.pm = 1;
+  return d;
+}
+export const dayMet = (d, goal) => !!d && ('pn' in d ? !!d.pm : d.pts >= (d.goal ?? goal));
+export const goalMet = (a, key) => dayMet(a.days[key], a.goal);
 
 /**
  * Серия: подряд идущие дни с выполненной целью. Сегодняшний день ещё не потерян —

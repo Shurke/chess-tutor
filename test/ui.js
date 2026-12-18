@@ -543,12 +543,29 @@ console.log('Разбор партии');
   check(!p.errors.length, `без ошибок в консоли${p.errors.length ? ': ' + p.errors.join('; ') : ''}`);
 }
 
-console.log('Цель дня свёрнута, когда выполнена');
+console.log('Цель дня — весь план, а не очки');
 {
   const p = await page(devices['iPhone 13'], () => {
     localStorage.setItem('chess-tutor-profile', '{"level":null}');
     const d = new Date(), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     if (!localStorage.getItem('chess-tutor-activity')) localStorage.setItem('chess-tutor-activity', JSON.stringify({ goal: 5, days: { [k]: { pts: 7, l: 0, p: 7, g: 0, w: 0, goal: 5 } } }));
+  });
+  await p.goto(URL0);
+  await p.waitForTimeout(300);
+  const t = await p.textContent('#today');
+  const n = await p.locator('#today-plan .plan-item').count(), nd = await p.locator('#today-plan .plan-item.is-done').count();
+  check(nd < n && !t.includes('Выполнена') && t.includes(`${nd} из ${n}`), `7 очков, но план не выполнен — цель не засчитана («${t.replace(/\s+/g, ' ').trim().slice(0, 60)}»)`);
+  check(await visible(p, '#today-plan'), 'план виден');
+  check(!p.errors.length, `без ошибок в консоли ${p.errors.join('; ')}`);
+  await p.context().close();
+}
+
+console.log('Цель дня свёрнута, когда выполнена');
+{
+  const p = await page(devices['iPhone 13'], () => {
+    localStorage.setItem('chess-tutor-profile', '{"level":null}');
+    const d = new Date(), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (!localStorage.getItem('chess-tutor-activity')) localStorage.setItem('chess-tutor-activity', JSON.stringify({ goal: 5, days: { [k]: { pts: 7, l: 0, p: 7, g: 0, w: 0, goal: 5, pd: 4, pn: 4, pm: 1 } } }));
   });
   await p.goto(URL0);
   await p.waitForTimeout(300);

@@ -389,6 +389,16 @@ console.log('\nпрогресс');
   check(P.bestStreak(a) === 4, 'лучшая серия');
   P.setGoal(a, 20);
   check(P.goalMet(a, '2026-12-12'), 'смена цели не переписывает прошлые дни');
+  {
+    const b = P.fresh(), t = T('2026-12-20');
+    for (let i = 0; i < 6; i++) P.record(b, 'puzzle', {}, t);
+    P.setPlan(b, 1, 4, t);
+    check(!P.goalMet(b, '2026-12-20'), 'цель дня — весь план: очков хватает, но выполнен 1 пункт из 4');
+    P.setPlan(b, 4, 4, t);
+    check(P.goalMet(b, '2026-12-20'), 'все пункты плана выполнены — цель выполнена');
+    P.setPlan(b, 4, 5, t);
+    check(P.goalMet(b, '2026-12-20'), 'новый пункт в плане не отменяет выполненную цель');
+  }
   for (let i = 0; i < 6; i++) P.recordTheme(a, 'fork', i < 1);
   for (let i = 0; i < 6; i++) P.recordTheme(a, 'pin', i < 5);
   P.recordTheme(a, 'mate1', false);
