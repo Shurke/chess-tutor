@@ -232,18 +232,21 @@ for (const set of PUZZLE_SETS) {
 {
   // «Лишняя фигура: бери!» обещает незащищённую фигуру: первый ход ученика берёт фигуру (не пешку),
   // которую после взятия нечем отыграть (легальным ходом: связанный защитник не в счёт).
-  // Комбинации со жертвами и отвлечением сюда не годятся.
+  // Комбинации со жертвами и отвлечением сюда не годятся. Ход ученика ровно один: второй идеи
+  // (шах, вилка, защита от связки) в этой теме нет.
   const set = PUZZLE_SETS.find((s) => s.id === 'material');
   const find = (st, u) => C.legalMoves(st).find((m) => C.sqName(m.from) + C.sqName(m.to) === u.slice(0, 4));
   let bad = 0;
   for (const [id, fen, line] of set.puzzles) {
-    const [opp, mine] = line.split(' ');
+    const ms = line.split(' ');
+    if (ms.length !== 2) { bad++; fail(`material/${id}: в решении ${ms.length - 1} хода, а нужен один`); continue; }
+    const [opp, mine] = ms;
     const st = C.makeMove(C.parseFEN(fen), find(C.parseFEN(fen), opp));
     const m = find(st, mine);
     const after = C.makeMove(st, m);
     if (!m.captured || 'pP'.includes(m.captured) || takeable(after, m.to)) { bad++; fail(`material/${id}: первый ход не забирает незащищённую фигуру`); }
   }
-  if (!bad) ok(`material: во всех ${set.puzzles.length} задачах первым ходом берётся незащищённая фигура`);
+  if (!bad) ok(`material: во всех ${set.puzzles.length} задачах один ход — взятие незащищённой фигуры`);
 }
 
 {
