@@ -59,7 +59,7 @@ export const SKILLS = [
 export const skillById = (id) => SKILLS.find((x) => x.id === id);
 
 // Темы задач → навык
-export const THEME_SKILL = { fork: 'tactics', pin: 'tactics', xray: 'tactics', decoy: 'tactics', material: 'tactics', mate1: 'attack', mate2: 'attack', mate3: 'attack', endgame: 'endgame' };
+export const THEME_SKILL = { fork: 'tactics', pin: 'tactics', xray: 'tactics', decoy: 'tactics', material: 'tactics', checkcapture: 'tactics', trade: 'tactics', mate1: 'attack', mate2: 'attack', mate3: 'attack', endgame: 'endgame' };
 
 // Мотив ошибки в партии: к какому навыку относится и чем лечить (тема задач, урок)
 export const MOTIFS = {

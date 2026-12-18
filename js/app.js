@@ -2335,7 +2335,10 @@ function startPuzzle() {
 function pzMeta() {
   const src = Z.set.review ? Z.set.src[Z.k] : Z.set;
   const was = solvedPz[Z.p.id];
-  const lichess = `<a href="https://lichess.org/training/${Z.p.id}" target="_blank" rel="noopener">Lichess</a>`;
+  // Задачи из партий (tools/puzzlegen/games.py): id = «g» + id партии Lichess (8 знаков) + номер полухода.
+  const fromGame = /^g[A-Za-z0-9]{8}\d+$/.test(Z.p.id);
+  const href = fromGame ? `https://lichess.org/${Z.p.id.slice(1, 9)}#${Z.p.id.slice(9)}` : `https://lichess.org/training/${Z.p.id}`;
+  const lichess = `<a href="${href}" target="_blank" rel="noopener">Lichess</a>`;
   // Одна короткая строка: тема (в случайном режиме — только после решения, чтобы не подсказывать), рейтинг, источник.
   const parts = Z.set.random || Z.set.daily
     ? [Z.solved && themeOf(Z.p.id).title, `сложность ${Z.p.rating}`, lichess]

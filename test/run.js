@@ -187,6 +187,8 @@ for (const section of SECTIONS) {
 }
 
 // ---------------- задачи и этюды ----------------
+// Может ли сторона, которая ходит, легально взять фигуру на клетке sq.
+const takeable = (st, sq) => C.legalMoves(st).some((x) => x.to === sq && x.captured);
 // Задача Lichess: [id, FEN, ходы]; первый ход делает соперник, ученик ходит последним.
 // Этюд: { id, fen, moves }; первый и последний ход — ученика.
 function checkPuzzle(set, p) {
@@ -229,7 +231,8 @@ for (const set of PUZZLE_SETS) {
 
 {
   // «Лишняя фигура: бери!» обещает незащищённую фигуру: первый ход ученика берёт фигуру (не пешку),
-  // которую после взятия нечем отыграть. Комбинации со жертвами и отвлечением сюда не годятся.
+  // которую после взятия нечем отыграть (легальным ходом: связанный защитник не в счёт).
+  // Комбинации со жертвами и отвлечением сюда не годятся.
   const set = PUZZLE_SETS.find((s) => s.id === 'material');
   const find = (st, u) => C.legalMoves(st).find((m) => C.sqName(m.from) + C.sqName(m.to) === u.slice(0, 4));
   let bad = 0;
@@ -238,9 +241,32 @@ for (const set of PUZZLE_SETS) {
     const st = C.makeMove(C.parseFEN(fen), find(C.parseFEN(fen), opp));
     const m = find(st, mine);
     const after = C.makeMove(st, m);
-    if (!m.captured || 'pP'.includes(m.captured) || C.attacked(after.b, m.to, after.turn)) { bad++; fail(`material/${id}: первый ход не забирает незащищённую фигуру`); }
+    if (!m.captured || 'pP'.includes(m.captured) || takeable(after, m.to)) { bad++; fail(`material/${id}: первый ход не забирает незащищённую фигуру`); }
   }
   if (!bad) ok(`material: во всех ${set.puzzles.length} задачах первым ходом берётся незащищённая фигура`);
+}
+
+{
+  // «Взятие с шахом» и «Выгодный размен» (наборы собраны tools/puzzlegen, проверены Stockfish):
+  // первый ход ученика берёт фигуру; в первом — с шахом, во втором — защищённую и более ценную,
+  // чем берущая фигура.
+  const V = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+  const find = (st, u) => C.legalMoves(st).find((m) => C.sqName(m.from) + C.sqName(m.to) === u.slice(0, 4));
+  for (const [sid, rule, what] of [
+    ['checkcapture', (m, after) => C.inCheck(after), 'берёт фигуру с шахом'],
+    ['trade', (m, after) => V[m.captured.toLowerCase()] - V[m.piece.toLowerCase()] >= 2 && takeable(after, m.to), 'берёт защищённую фигуру более дешёвой'],
+  ]) {
+    const set = PUZZLE_SETS.find((s) => s.id === sid);
+    if (!set) { fail(`${sid}: раздела нет`); continue; }
+    let bad = 0;
+    for (const [id, fen, line] of set.puzzles) {
+      const [opp, mine] = line.split(' ');
+      const st = C.makeMove(C.parseFEN(fen), find(C.parseFEN(fen), opp));
+      const m = find(st, mine);
+      if (!m.captured || 'pP'.includes(m.captured) || !rule(m, C.makeMove(st, m))) { bad++; fail(`${sid}/${id}: первый ход не ${what}`); }
+    }
+    if (!bad) ok(`${sid}: во всех ${set.puzzles.length} задачах первый ход ${what}`);
+  }
 }
 
 {

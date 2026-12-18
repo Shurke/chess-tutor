@@ -1,2 +1,5 @@
 .claude/
 .DS_Store
+tools/.venv/
+tools/puzzlegen/out/
+__pycache__/
