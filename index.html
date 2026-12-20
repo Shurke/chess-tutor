@@ -19,16 +19,13 @@
   <nav id="side" aria-label="Разделы">
     <div class="side-brand"><span class="side-logo glyph">♞︎</span><span><b>Шахматы</b><small>Учебник</small></span></div>
     <button class="side-search" id="side-search" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Поиск</span><kbd class="kbd-mod">⌘K</kbd></button>
-    <a class="side-link" data-nav="home" href="#/"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8M5 9.5V21h14V9.5"/></svg><span>Главная</span></a>
+    <a class="side-link" data-nav="home" href="#/"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8M5 9.5V21h14V9.5"/></svg><span>Сегодня</span></a>
+    <a class="side-link" data-nav="lessons" href="#/lessons"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M8 7h8M8 11h6"/></svg><span>Уроки</span><em id="side-lessons" class="tnum"></em></a>
+    <a class="side-link" data-nav="puzzles" href="#/puzzles"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v2.5a1.5 1.5 0 0 0 3 0V3h4v7h-2.5a1.5 1.5 0 0 0 0 3H21v8h-7v-2.5a1.5 1.5 0 0 0-3 0V21H3v-8h2.5a1.5 1.5 0 0 0 0-3H3V3h7"/></svg><span>Задачи</span><em id="side-due" class="tnum"></em></a>
+    <a class="side-link" data-nav="games" href="#/games"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span>Партии</span><em id="side-play"></em></a>
+    <hr class="side-sep">
     <a class="side-link" data-nav="coach" href="#/coach"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8zM5 2.5l.6 1.4L7 4.5l-1.4.6L5 6.5l-.6-1.4L3 4.5l1.4-.6z"/></svg><span>Тренер</span><em id="side-coach" class="tnum"></em></a>
     <a class="side-link" data-nav="progress" href="#/progress"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-5 3 3 5-6"/></svg><span>Прогресс</span><em id="side-streak" class="tnum streak-em"></em></a>
-    <a class="side-link" data-nav="lessons" href="#/lessons"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M8 7h8M8 11h6"/></svg><span>Уроки</span><em id="side-lessons" class="tnum"></em></a>
-    <a class="side-link" data-nav="openings" href="#/openings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 5h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg><span>Дебюты</span><em id="side-openings" class="tnum"></em></a>
-    <a class="side-link" data-nav="random" href="#/puzzle/random"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Решать задачи</span><em id="side-rating" class="tnum"></em></a>
-    <a class="side-link" data-nav="puzzles" href="#/puzzles"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v2.5a1.5 1.5 0 0 0 3 0V3h4v7h-2.5a1.5 1.5 0 0 0 0 3H21v8h-7v-2.5a1.5 1.5 0 0 0-3 0V21H3v-8h2.5a1.5 1.5 0 0 0 0-3H3V3h7"/></svg><span>Задачи и этюды</span><em id="side-due" class="tnum"></em></a>
-    <a class="side-link" data-nav="arcade" href="#/arcade"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M10 2h4M12 2v3"/></svg><span>Тренировки</span><em id="side-arcade" class="tnum"></em></a>
-    <a class="side-link" data-nav="play" href="#/play"><span class="glyph">♞︎</span><span>Партия</span><em id="side-play"></em></a>
-    <a class="side-link" data-nav="games" href="#/games"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span>Мои партии</span><em id="side-games"></em></a>
     <div class="side-foot">
       <button class="side-link" id="side-look" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></svg><span>Оформление</span></button>
       <button class="side-link" id="side-sound" type="button"></button>
@@ -46,55 +43,16 @@
       <button class="icon-btn top-look" id="home-look" aria-label="Оформление"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></svg></button>
       <button class="icon-btn top-search" id="home-search" aria-label="Поиск"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
     </header>
-    <a id="hero" class="hero" href="#/lessons">
-      <div id="hero-board" class="board mini-board" aria-hidden="true"></div>
-      <span class="hero-text"><small id="hero-kicker"></small><b id="hero-title"></b><span id="hero-sub"></span><span class="hero-go" id="hero-go"></span></span>
-    </a>
-    <section class="today" id="today" aria-label="Сегодня"></section>
-    <a class="coach-card" id="coach-card" href="#/coach"></a>
+    <a class="play-card alt live-card" id="live-card" href="#/play" hidden></a>
+    <section class="today" id="today" aria-labelledby="today-h"></section>
     <a class="stats" id="stats" href="#/progress" aria-label="Весь прогресс"></a>
     <div id="install-card"></div>
-    <a class="play-card alt" href="#/lessons">
-      <span class="play-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M8 7h8M8 11h6"/></svg></span>
-      <span><b>Уроки</b><small id="lessons-sub">От правил до эндшпиля и стратегии</small></span>
-      <span class="chev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
-    </a>
-    <a class="play-card alt" href="#/puzzle/random">
-      <span class="play-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>
-      <span><b>Решать задачи</b><small id="quick-sub">Сразу к задаче твоего уровня</small></span>
-      <span class="chev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
-    </a>
-    <a class="play-card" href="#/play">
-      <span class="play-icon glyph">♞︎</span>
-      <span><b id="play-head">Сыграть с компьютером</b><small id="play-sub">Закрепи знания в настоящей партии</small></span>
-      <span class="chev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
-    </a>
-    <a class="play-card alt" href="#/puzzles">
-      <span class="play-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v2.5a1.5 1.5 0 0 0 3 0V3h4v7h-2.5a1.5 1.5 0 0 0 0 3H21v8h-7v-2.5a1.5 1.5 0 0 0-3 0V21H3v-8h2.5a1.5 1.5 0 0 0 0-3H3V3h7"/></svg></span>
-      <span><b>Задачи и этюды</b><small id="puzzles-sub">Тренируй глаз: найди лучший ход</small></span>
-      <span class="chev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
-    </a>
-    <a class="play-card alt wide" id="games-card-home" href="#/games">
-      <span class="play-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span>
-      <span><b>Мои партии</b><small id="games-sub">Сыгранные партии и их разбор</small></span>
-      <span class="chev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
-    </a>
-    <a class="play-card alt wide" href="#/openings">
-      <span class="play-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 5h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg></span>
-      <span><b>Дебюты</b><small id="openings-sub">Итальянская, Каро-Канн и другие: ходы и их смысл</small></span>
-      <span class="chev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
-    </a>
-    <a class="play-card alt wide" href="#/arcade">
-      <span class="play-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M10 2h4M12 2v3"/></svg></span>
-      <span><b>Тренировки</b><small id="arcade-sub">Спринт на время, задача дня, зрение доски</small></span>
-      <span class="chev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
-    </a>
   </section>
 
   <!-- Тренировки: задача дня, спринт, упражнения на зрение доски -->
   <section id="arcade" class="screen" hidden>
     <header class="bar-top">
-      <a href="#/" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
+      <a href="#/puzzles" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
       <h2>Тренировки</h2>
       <span></span>
     </header>
@@ -183,6 +141,7 @@
       <div class="progress-row"><span>Пройдено уроков</span><b id="progress-count">0/0</b></div>
       <div class="bar"><div id="progress-bar"></div></div>
     </div>
+    <div class="lesson-list"><a class="lesson-item" id="lessons-openings" href="#/openings"><span class="lesson-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 5h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg></span><span><div class="t">Дебюты</div><div class="s" id="openings-sub">Итальянская, Каро-Канн и другие: ходы и их смысл</div></span><span class="pz-count" id="openings-due" hidden></span></a></div>
     <div id="sections"></div>
     <button id="reset-progress" class="link-btn">Сбросить прогресс</button>
   </section>
@@ -209,7 +168,7 @@
   <section id="puzzles" class="screen" hidden>
     <header class="bar-top">
       <a href="#/" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
-      <h2>Задачи и этюды</h2>
+      <h2>Задачи</h2>
       <span></span>
     </header>
     <div class="progress-card">
@@ -218,6 +177,8 @@
     </div>
     <div id="random-card" class="lesson-list"></div>
     <div id="review-card" class="lesson-list"></div>
+    <div id="modes-card" class="lesson-list"></div>
+    <h3 class="setup-h list-h">По темам</h3>
     <div id="puzzle-sets" class="lesson-list"></div>
     <p class="credit">Задачи взяты из открытой базы <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener">Lichess</a> (лицензия CC0). Этюды — классика прошлых веков.</p>
     <button id="reset-puzzles" class="link-btn">Сбросить решённые задачи</button>
@@ -245,7 +206,7 @@
   <!-- Дебюты: репертуар и повторение линий -->
   <section id="openings" class="screen" hidden>
     <header class="bar-top">
-      <a href="#/" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
+      <a href="#/lessons" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
       <h2>Дебюты</h2>
       <span></span>
     </header>
@@ -310,7 +271,7 @@
   <!-- Игра -->
   <section id="play" class="screen" hidden>
     <header class="bar-top">
-      <a href="#/" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
+      <a href="#/games" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
       <h2 id="play-title">Партия</h2>
       <a href="#/games" class="icon-btn" id="play-games" aria-label="Мои партии" title="Мои партии"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></a>
       <button id="btn-settings" class="icon-btn" aria-label="Настройки"><svg class="ico gear" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -341,9 +302,11 @@
   <section id="games" class="screen" hidden>
     <header class="bar-top">
       <a href="#/" class="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
-      <h2>Мои партии</h2>
+      <h2>Партии</h2>
       <span></span>
     </header>
+    <a class="play-card" id="games-play" href="#/play"><span class="play-icon glyph">♞︎</span><span><b id="play-head">Сыграть с компьютером</b><small id="play-sub">Закрепи знания в настоящей партии</small></span><span class="chev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span></a>
+    <h3 class="setup-h list-h" id="games-h" hidden>Мои партии</h3>
     <div id="games-list" class="lesson-list"></div>
     <button id="games-import" class="btn ghost big games-import" aria-keyshortcuts="I"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M5 19h14"/></svg><span>Загрузить партию (PGN)</span></button>
     <p class="credit">Разберём любую партию: свою из Lichess или Chess.com, или партию чемпиона из книги.</p>
@@ -370,6 +333,12 @@
     <div id="rv-moves" class="rv-moves"></div>
   </section>
   </main>
+  <nav id="tabs" aria-label="Разделы">
+    <a data-tab="home" href="#/"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8M5 9.5V21h14V9.5"/></svg><span>Сегодня</span></a>
+    <a data-tab="lessons" href="#/lessons"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M8 7h8M8 11h6"/></svg><span>Уроки</span></a>
+    <a data-tab="puzzles" href="#/puzzles"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v2.5a1.5 1.5 0 0 0 3 0V3h4v7h-2.5a1.5 1.5 0 0 0 0 3H21v8h-7v-2.5a1.5 1.5 0 0 0-3 0V21H3v-8h2.5a1.5 1.5 0 0 0 0-3H3V3h7"/></svg><span>Задачи</span></a>
+    <a data-tab="games" href="#/games"><span class="glyph" aria-hidden="true">♞︎</span><span>Партии</span></a>
+  </nav>
 
   <!-- Нижние листы: настройки во время партии и итог партии -->
   <div id="sheet" class="sheet-back" hidden>
